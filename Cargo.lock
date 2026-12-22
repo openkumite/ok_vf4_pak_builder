@@ -561,33 +561,21 @@ dependencies = [
 name = "kumite_assets"
 version = "0.11.0"
 dependencies = [
- "anyhow",
  "bytemuck",
  "glam",
  "gltf",
  "image",
  "js-sys",
- "kumite_catalog",
- "kumite_fs",
- "libm",
- "log",
  "serde",
  "serde_json",
- "symphonia",
  "web-sys",
 ]
-
-[[package]]
-name = "kumite_catalog"
-version = "0.11.0"
 
 [[package]]
 name = "kumite_fs"
 version = "0.11.0"
 dependencies = [
- "js-sys",
  "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
 ]
 
@@ -619,21 +607,8 @@ name = "kumite_settings"
 version = "0.11.0"
 dependencies = [
  "anyhow",
- "kumite_sim",
  "log",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "kumite_sim"
-version = "0.11.0"
-dependencies = [
- "anyhow",
- "glam",
- "kumite_fs",
- "libm",
- "log",
+ "ok_pak_common",
  "serde",
  "serde_json",
 ]
@@ -804,6 +779,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ok_pak_assets"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "glam",
+ "gltf",
+ "image",
+ "kumite_assets",
+ "kumite_fs",
+ "libm",
+ "log",
+ "serde",
+ "serde_json",
+ "symphonia",
+]
+
+[[package]]
 name = "ok_pak_common"
 version = "0.1.0"
 dependencies = [
@@ -834,10 +827,8 @@ name = "ok_vf4_pak_builder"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "kumite_pak",
  "ok_pak_common",
  "ok_vf4_converter",
- "serde_json",
 ]
 
 [[package]]
@@ -1153,15 +1144,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tokio"
-version = "1.53.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e95f91fcc7a621e8b030f6aa23c71fe9838ae2fb4d8118b75602a328f5144044"
-dependencies = [
- "pin-project-lite",
-]
-
-[[package]]
 name = "typed-path"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1197,11 +1179,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "glam",
- "kumite_assets",
  "kumite_fs",
  "kumite_sdk",
  "kumite_settings",
  "libm",
+ "ok_pak_assets",
  "ok_pak_common",
  "ok_vf4_converter",
  "png",
@@ -1221,17 +1203,6 @@ dependencies = [
  "rustversion",
  "wasm-bindgen-macro",
  "wasm-bindgen-shared",
-]
-
-[[package]]
-name = "wasm-bindgen-futures"
-version = "0.4.79"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3cbab34de2d982e9b48e18d216d04c4a6f641066ff19ffb699980f591ee3610e"
-dependencies = [
- "js-sys",
- "tokio",
- "wasm-bindgen",
 ]
 
 [[package]]

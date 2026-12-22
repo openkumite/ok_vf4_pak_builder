@@ -1,0 +1,38 @@
+# Playing Virtua Fighter 4 Evolution
+
+Virtua Fighter 4 Evolution runs its own high-level Rust fight rules (`game/src/rules`) on desktop,
+Android and in the browser. Select it as MAIN GAME and convert its own disc; no Tekken disc is needed.
+The frontend includes animated menus, character selection, Arcade courses, Versus with personal records,
+Free Training and Command Training. On the keyboard, use the arrows to move, J to guard, K to punch,
+L to kick and Enter to start or pause. On desktop, Android and web, use the stick or D-pad to move.
+
+| Action | PlayStation | Xbox |
+| --- | --- | --- |
+| Confirm in menus | Cross or Circle | A or B |
+| Go back in menus | Triangle or Square | Y or X |
+| Guard | Square | X |
+| Punch | Cross or Triangle | A or Y |
+| Kick | Circle | B |
+| Punch + guard | L1 | LB |
+| Punch + kick | R1 | RB |
+| Kick + guard | R2 | RT |
+| Punch + kick + guard | L2 | LT |
+
+Use Start to pause. In a Command Training demonstration, L2/LT and R2/RT select the previous and
+next exercises. In Versus, each controller picks its own fighter. Press a guard, punch or kick button
+to lock in. Select/Back cancels your choice if locked in, otherwise it opens your profile menu.
+On the keyboard, Backspace opens the P1 profile menu and V opens P2's.
+
+In a browser, press a button with the game page active. If the browser reports an unmapped
+controller, **Set Start** appears. Click it, release all buttons, then press and release the
+button you want to use for Start. The browser remembers the choice for that controller model.
+Click the prompt again to cancel. Unmapped pads use HID button order and support directional hats.
+
+Android and the browser also have on-screen controls. On Android, using a gamepad hides
+the touch buttons until the next tap. VF4 loads fighter and stage models in the background.
+`--player`, `--opponent`, `--stage`, `--cpu`, `--vs` and `--training` select a direct fight.
+It remains **alpha**: Quest, other training activities, original replay behavior and full audiovisual parity
+are unfinished. Stage effects, facial gaze and some camera/lighting behavior still differ from the PS2 game.
+In standalone VF4 and Cross-fight, Castle has falling snow, persistent tracks
+and sprays of powder when fighters disturb the surface.
+See [the VF4 audit](vf4_completion.md) for the implemented behavior and remaining work.

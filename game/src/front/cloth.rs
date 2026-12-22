@@ -9,7 +9,7 @@ pub(super) struct Cloth {
     ready: bool,
 }
 impl Cloth {
-    pub fn new(part: &kumite_assets::vf4::Part, vertices: &[SkinVertex]) -> Option<Self> {
+    pub fn new(part: &ok_pak_assets::vf4::Part, vertices: &[SkinVertex]) -> Option<Self> {
         // d_osage already uses the authored articulated ponytail chain.
         if !part.name.starts_with("d_") || part.name.starts_with("d_osage") {
             return None;

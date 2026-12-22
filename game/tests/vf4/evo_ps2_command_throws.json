@@ -1,0 +1,65 @@
+{
+  "source": "SLUS_206.16, PCSX2 2.8.2, Goh Command Training demonstrations, captured 2026-12-07; actual pad input and memory observation",
+  "cases": [
+    {
+      "exercise_index": 49,
+      "command": 72,
+      "grab": 171,
+      "slot": 0,
+      "authored": 83891878,
+      "eligible": 16,
+      "throw": 5800,
+      "victim": 5801
+    },
+    {
+      "exercise_index": 50,
+      "command": 73,
+      "grab": 171,
+      "slot": 0,
+      "authored": 83891878,
+      "eligible": 4,
+      "throw": 5794,
+      "victim": 5795
+    },
+    {
+      "exercise_index": 51,
+      "command": 83,
+      "grab": 176,
+      "slot": 1,
+      "authored": 83892137,
+      "eligible": 2,
+      "throw": 6057,
+      "victim": 6058
+    },
+    {
+      "exercise_index": 52,
+      "command": 84,
+      "grab": 176,
+      "slot": 1,
+      "authored": 83892093,
+      "eligible": 2,
+      "throw": 6013,
+      "victim": 6014
+    },
+    {
+      "exercise_index": 53,
+      "command": 85,
+      "grab": 176,
+      "slot": 1,
+      "authored": 83892137,
+      "eligible": 32,
+      "throw": 5800,
+      "victim": 5801
+    },
+    {
+      "exercise_index": 54,
+      "command": 86,
+      "grab": 176,
+      "slot": 1,
+      "authored": 83892137,
+      "eligible": 8,
+      "throw": 5794,
+      "victim": 5795
+    }
+  ]
+}

@@ -1,0 +1,998 @@
+{
+  "source": "PCSX2 2.8.2 SLUS-20616 Command Training Vanessa exercise 164; original frames 291608 onward; F+8 one-based motion counter, camera mode at 0x736370 (low u16).",
+  "motion": "BLK_MI2_NA",
+  "rows": [
+    {
+      "frame": 1,
+      "authored": false
+    },
+    {
+      "frame": 2,
+      "authored": false
+    },
+    {
+      "frame": 3,
+      "authored": false
+    },
+    {
+      "frame": 4,
+      "authored": false
+    },
+    {
+      "frame": 5,
+      "authored": false
+    },
+    {
+      "frame": 6,
+      "authored": false
+    },
+    {
+      "frame": 7,
+      "authored": false
+    },
+    {
+      "frame": 8,
+      "authored": false
+    },
+    {
+      "frame": 9,
+      "authored": false
+    },
+    {
+      "frame": 10,
+      "authored": false
+    },
+    {
+      "frame": 11,
+      "authored": false
+    },
+    {
+      "frame": 12,
+      "authored": false
+    },
+    {
+      "frame": 13,
+      "authored": false
+    },
+    {
+      "frame": 14,
+      "authored": false
+    },
+    {
+      "frame": 15,
+      "authored": true
+    },
+    {
+      "frame": 16,
+      "authored": true
+    },
+    {
+      "frame": 17,
+      "authored": true
+    },
+    {
+      "frame": 18,
+      "authored": true
+    },
+    {
+      "frame": 19,
+      "authored": true
+    },
+    {
+      "frame": 20,
+      "authored": true
+    },
+    {
+      "frame": 21,
+      "authored": true
+    },
+    {
+      "frame": 22,
+      "authored": true
+    },
+    {
+      "frame": 23,
+      "authored": true
+    },
+    {
+      "frame": 24,
+      "authored": true
+    },
+    {
+      "frame": 25,
+      "authored": true
+    },
+    {
+      "frame": 26,
+      "authored": true
+    },
+    {
+      "frame": 27,
+      "authored": true
+    },
+    {
+      "frame": 28,
+      "authored": true
+    },
+    {
+      "frame": 29,
+      "authored": true
+    },
+    {
+      "frame": 30,
+      "authored": true
+    },
+    {
+      "frame": 31,
+      "authored": true
+    },
+    {
+      "frame": 32,
+      "authored": true
+    },
+    {
+      "frame": 33,
+      "authored": true
+    },
+    {
+      "frame": 34,
+      "authored": true
+    },
+    {
+      "frame": 35,
+      "authored": true
+    },
+    {
+      "frame": 36,
+      "authored": true
+    },
+    {
+      "frame": 37,
+      "authored": true
+    },
+    {
+      "frame": 38,
+      "authored": true
+    },
+    {
+      "frame": 39,
+      "authored": true
+    },
+    {
+      "frame": 40,
+      "authored": true
+    },
+    {
+      "frame": 41,
+      "authored": true
+    },
+    {
+      "frame": 42,
+      "authored": true
+    },
+    {
+      "frame": 43,
+      "authored": true
+    },
+    {
+      "frame": 44,
+      "authored": true
+    },
+    {
+      "frame": 45,
+      "authored": true
+    },
+    {
+      "frame": 46,
+      "authored": true
+    },
+    {
+      "frame": 47,
+      "authored": true
+    },
+    {
+      "frame": 48,
+      "authored": true
+    },
+    {
+      "frame": 49,
+      "authored": true
+    },
+    {
+      "frame": 50,
+      "authored": true
+    },
+    {
+      "frame": 51,
+      "authored": true
+    },
+    {
+      "frame": 52,
+      "authored": true
+    },
+    {
+      "frame": 53,
+      "authored": true
+    },
+    {
+      "frame": 54,
+      "authored": true
+    },
+    {
+      "frame": 55,
+      "authored": true
+    },
+    {
+      "frame": 56,
+      "authored": true
+    },
+    {
+      "frame": 57,
+      "authored": true
+    },
+    {
+      "frame": 58,
+      "authored": true
+    },
+    {
+      "frame": 59,
+      "authored": true
+    },
+    {
+      "frame": 60,
+      "authored": true
+    },
+    {
+      "frame": 61,
+      "authored": true
+    },
+    {
+      "frame": 62,
+      "authored": true
+    },
+    {
+      "frame": 63,
+      "authored": true
+    },
+    {
+      "frame": 64,
+      "authored": true
+    },
+    {
+      "frame": 65,
+      "authored": true
+    },
+    {
+      "frame": 66,
+      "authored": true
+    },
+    {
+      "frame": 67,
+      "authored": true
+    },
+    {
+      "frame": 68,
+      "authored": true
+    },
+    {
+      "frame": 69,
+      "authored": true
+    },
+    {
+      "frame": 70,
+      "authored": true
+    },
+    {
+      "frame": 71,
+      "authored": true
+    },
+    {
+      "frame": 72,
+      "authored": true
+    },
+    {
+      "frame": 73,
+      "authored": true
+    },
+    {
+      "frame": 74,
+      "authored": true
+    },
+    {
+      "frame": 75,
+      "authored": true
+    },
+    {
+      "frame": 76,
+      "authored": true
+    },
+    {
+      "frame": 77,
+      "authored": true
+    },
+    {
+      "frame": 78,
+      "authored": true
+    },
+    {
+      "frame": 79,
+      "authored": true
+    },
+    {
+      "frame": 80,
+      "authored": true
+    },
+    {
+      "frame": 81,
+      "authored": true
+    },
+    {
+      "frame": 82,
+      "authored": true
+    },
+    {
+      "frame": 83,
+      "authored": true
+    },
+    {
+      "frame": 84,
+      "authored": true
+    },
+    {
+      "frame": 85,
+      "authored": true
+    },
+    {
+      "frame": 86,
+      "authored": true
+    },
+    {
+      "frame": 87,
+      "authored": true
+    },
+    {
+      "frame": 88,
+      "authored": true
+    },
+    {
+      "frame": 89,
+      "authored": true
+    },
+    {
+      "frame": 90,
+      "authored": true
+    },
+    {
+      "frame": 91,
+      "authored": true
+    },
+    {
+      "frame": 92,
+      "authored": true
+    },
+    {
+      "frame": 93,
+      "authored": true
+    },
+    {
+      "frame": 94,
+      "authored": true
+    },
+    {
+      "frame": 95,
+      "authored": true
+    },
+    {
+      "frame": 96,
+      "authored": true
+    },
+    {
+      "frame": 97,
+      "authored": true
+    },
+    {
+      "frame": 98,
+      "authored": true
+    },
+    {
+      "frame": 99,
+      "authored": true
+    },
+    {
+      "frame": 100,
+      "authored": true
+    },
+    {
+      "frame": 101,
+      "authored": true
+    },
+    {
+      "frame": 102,
+      "authored": true
+    },
+    {
+      "frame": 103,
+      "authored": true
+    },
+    {
+      "frame": 104,
+      "authored": true
+    },
+    {
+      "frame": 105,
+      "authored": true
+    },
+    {
+      "frame": 106,
+      "authored": true
+    },
+    {
+      "frame": 107,
+      "authored": true
+    },
+    {
+      "frame": 108,
+      "authored": true
+    },
+    {
+      "frame": 109,
+      "authored": true
+    },
+    {
+      "frame": 110,
+      "authored": true
+    },
+    {
+      "frame": 111,
+      "authored": true
+    },
+    {
+      "frame": 112,
+      "authored": true
+    },
+    {
+      "frame": 113,
+      "authored": true
+    },
+    {
+      "frame": 114,
+      "authored": true
+    },
+    {
+      "frame": 115,
+      "authored": true
+    },
+    {
+      "frame": 116,
+      "authored": true
+    },
+    {
+      "frame": 117,
+      "authored": true
+    },
+    {
+      "frame": 118,
+      "authored": true
+    },
+    {
+      "frame": 119,
+      "authored": true
+    },
+    {
+      "frame": 120,
+      "authored": true
+    },
+    {
+      "frame": 121,
+      "authored": true
+    },
+    {
+      "frame": 122,
+      "authored": true
+    },
+    {
+      "frame": 123,
+      "authored": true
+    },
+    {
+      "frame": 124,
+      "authored": true
+    },
+    {
+      "frame": 125,
+      "authored": true
+    },
+    {
+      "frame": 126,
+      "authored": true
+    },
+    {
+      "frame": 127,
+      "authored": true
+    },
+    {
+      "frame": 128,
+      "authored": true
+    },
+    {
+      "frame": 129,
+      "authored": true
+    },
+    {
+      "frame": 130,
+      "authored": true
+    },
+    {
+      "frame": 131,
+      "authored": true
+    },
+    {
+      "frame": 132,
+      "authored": true
+    },
+    {
+      "frame": 133,
+      "authored": true
+    },
+    {
+      "frame": 134,
+      "authored": true
+    },
+    {
+      "frame": 135,
+      "authored": true
+    },
+    {
+      "frame": 136,
+      "authored": true
+    },
+    {
+      "frame": 137,
+      "authored": true
+    },
+    {
+      "frame": 138,
+      "authored": true
+    },
+    {
+      "frame": 139,
+      "authored": true
+    },
+    {
+      "frame": 140,
+      "authored": true
+    },
+    {
+      "frame": 141,
+      "authored": true
+    },
+    {
+      "frame": 142,
+      "authored": true
+    },
+    {
+      "frame": 143,
+      "authored": true
+    },
+    {
+      "frame": 144,
+      "authored": true
+    },
+    {
+      "frame": 145,
+      "authored": true
+    },
+    {
+      "frame": 146,
+      "authored": true
+    },
+    {
+      "frame": 147,
+      "authored": true
+    },
+    {
+      "frame": 148,
+      "authored": true
+    },
+    {
+      "frame": 149,
+      "authored": true
+    },
+    {
+      "frame": 150,
+      "authored": true
+    },
+    {
+      "frame": 151,
+      "authored": true
+    },
+    {
+      "frame": 152,
+      "authored": true
+    },
+    {
+      "frame": 153,
+      "authored": true
+    },
+    {
+      "frame": 154,
+      "authored": true
+    },
+    {
+      "frame": 155,
+      "authored": true
+    },
+    {
+      "frame": 156,
+      "authored": true
+    },
+    {
+      "frame": 157,
+      "authored": true
+    },
+    {
+      "frame": 158,
+      "authored": true
+    },
+    {
+      "frame": 159,
+      "authored": true
+    },
+    {
+      "frame": 160,
+      "authored": true
+    },
+    {
+      "frame": 161,
+      "authored": true
+    },
+    {
+      "frame": 162,
+      "authored": true
+    },
+    {
+      "frame": 163,
+      "authored": true
+    },
+    {
+      "frame": 164,
+      "authored": true
+    },
+    {
+      "frame": 165,
+      "authored": true
+    },
+    {
+      "frame": 166,
+      "authored": true
+    },
+    {
+      "frame": 167,
+      "authored": true
+    },
+    {
+      "frame": 168,
+      "authored": true
+    },
+    {
+      "frame": 169,
+      "authored": true
+    },
+    {
+      "frame": 170,
+      "authored": true
+    },
+    {
+      "frame": 171,
+      "authored": true
+    },
+    {
+      "frame": 172,
+      "authored": true
+    },
+    {
+      "frame": 173,
+      "authored": true
+    },
+    {
+      "frame": 174,
+      "authored": true
+    },
+    {
+      "frame": 175,
+      "authored": true
+    },
+    {
+      "frame": 176,
+      "authored": true
+    },
+    {
+      "frame": 177,
+      "authored": true
+    },
+    {
+      "frame": 178,
+      "authored": true
+    },
+    {
+      "frame": 179,
+      "authored": true
+    },
+    {
+      "frame": 180,
+      "authored": true
+    },
+    {
+      "frame": 181,
+      "authored": true
+    },
+    {
+      "frame": 182,
+      "authored": true
+    },
+    {
+      "frame": 183,
+      "authored": true
+    },
+    {
+      "frame": 184,
+      "authored": true
+    },
+    {
+      "frame": 185,
+      "authored": true
+    },
+    {
+      "frame": 186,
+      "authored": true
+    },
+    {
+      "frame": 187,
+      "authored": true
+    },
+    {
+      "frame": 188,
+      "authored": true
+    },
+    {
+      "frame": 189,
+      "authored": true
+    },
+    {
+      "frame": 190,
+      "authored": true
+    },
+    {
+      "frame": 191,
+      "authored": true
+    },
+    {
+      "frame": 192,
+      "authored": true
+    },
+    {
+      "frame": 193,
+      "authored": true
+    },
+    {
+      "frame": 194,
+      "authored": true
+    },
+    {
+      "frame": 195,
+      "authored": true
+    },
+    {
+      "frame": 196,
+      "authored": true
+    },
+    {
+      "frame": 197,
+      "authored": true
+    },
+    {
+      "frame": 198,
+      "authored": true
+    },
+    {
+      "frame": 199,
+      "authored": true
+    },
+    {
+      "frame": 200,
+      "authored": true
+    },
+    {
+      "frame": 201,
+      "authored": true
+    },
+    {
+      "frame": 202,
+      "authored": true
+    },
+    {
+      "frame": 203,
+      "authored": true
+    },
+    {
+      "frame": 204,
+      "authored": true
+    },
+    {
+      "frame": 205,
+      "authored": true
+    },
+    {
+      "frame": 206,
+      "authored": true
+    },
+    {
+      "frame": 207,
+      "authored": true
+    },
+    {
+      "frame": 208,
+      "authored": true
+    },
+    {
+      "frame": 209,
+      "authored": true
+    },
+    {
+      "frame": 210,
+      "authored": true
+    },
+    {
+      "frame": 211,
+      "authored": true
+    },
+    {
+      "frame": 212,
+      "authored": true
+    },
+    {
+      "frame": 213,
+      "authored": true
+    },
+    {
+      "frame": 214,
+      "authored": true
+    },
+    {
+      "frame": 215,
+      "authored": true
+    },
+    {
+      "frame": 216,
+      "authored": true
+    },
+    {
+      "frame": 217,
+      "authored": true
+    },
+    {
+      "frame": 218,
+      "authored": true
+    },
+    {
+      "frame": 219,
+      "authored": true
+    },
+    {
+      "frame": 220,
+      "authored": true
+    },
+    {
+      "frame": 221,
+      "authored": true
+    },
+    {
+      "frame": 222,
+      "authored": true
+    },
+    {
+      "frame": 223,
+      "authored": true
+    },
+    {
+      "frame": 224,
+      "authored": true
+    },
+    {
+      "frame": 225,
+      "authored": true
+    },
+    {
+      "frame": 226,
+      "authored": true
+    },
+    {
+      "frame": 227,
+      "authored": true
+    },
+    {
+      "frame": 228,
+      "authored": true
+    },
+    {
+      "frame": 229,
+      "authored": true
+    },
+    {
+      "frame": 230,
+      "authored": true
+    },
+    {
+      "frame": 231,
+      "authored": true
+    },
+    {
+      "frame": 232,
+      "authored": true
+    },
+    {
+      "frame": 233,
+      "authored": true
+    },
+    {
+      "frame": 234,
+      "authored": true
+    },
+    {
+      "frame": 235,
+      "authored": true
+    },
+    {
+      "frame": 236,
+      "authored": true
+    },
+    {
+      "frame": 237,
+      "authored": true
+    },
+    {
+      "frame": 238,
+      "authored": true
+    },
+    {
+      "frame": 239,
+      "authored": true
+    },
+    {
+      "frame": 240,
+      "authored": true
+    },
+    {
+      "frame": 241,
+      "authored": true
+    },
+    {
+      "frame": 242,
+      "authored": false
+    },
+    {
+      "frame": 243,
+      "authored": false
+    },
+    {
+      "frame": 244,
+      "authored": false
+    },
+    {
+      "frame": 245,
+      "authored": false
+    },
+    {
+      "frame": 246,
+      "authored": false
+    },
+    {
+      "frame": 247,
+      "authored": false
+    },
+    {
+      "frame": 248,
+      "authored": false
+    }
+  ]
+}

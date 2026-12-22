@@ -1,0 +1,145 @@
+{
+  "source": "PCSX2 2.8.2, SLUS-20616, 2026-12-05; isolated Akira training state. Optional forced jab 1079, human P+G held two samples, then forced opponent Brad throw 6231. Frame numbers relative to first captured update; PINE scheduling varies. The busy boundary sweep accepts delays 9/10/11 and rejects 12. Native test aligns the forced request after command sampling.",
+  "cases": [
+    {
+      "busy": false,
+      "delay": 2,
+      "held_at": [
+        3,
+        4
+      ],
+      "grab_at": 5,
+      "escaped": true
+    },
+    {
+      "busy": false,
+      "delay": 4,
+      "held_at": [
+        3,
+        4
+      ],
+      "grab_at": 7,
+      "escaped": true
+    },
+    {
+      "busy": false,
+      "delay": 8,
+      "held_at": [
+        3,
+        4
+      ],
+      "grab_at": 11,
+      "escaped": true
+    },
+    {
+      "busy": false,
+      "delay": 12,
+      "held_at": [
+        3,
+        4
+      ],
+      "grab_at": 15,
+      "escaped": false
+    },
+    {
+      "busy": false,
+      "delay": 16,
+      "held_at": [
+        3,
+        4
+      ],
+      "grab_at": 19,
+      "escaped": false
+    },
+    {
+      "busy": true,
+      "delay": 2,
+      "held_at": [
+        3,
+        4
+      ],
+      "grab_at": 5,
+      "escaped": true
+    },
+    {
+      "busy": true,
+      "delay": 4,
+      "held_at": [
+        3,
+        4
+      ],
+      "grab_at": 7,
+      "escaped": true
+    },
+    {
+      "busy": true,
+      "delay": 8,
+      "held_at": [
+        3,
+        4
+      ],
+      "grab_at": 11,
+      "escaped": true
+    },
+    {
+      "busy": true,
+      "delay": 12,
+      "held_at": [
+        3,
+        4
+      ],
+      "grab_at": 15,
+      "escaped": false
+    },
+    {
+      "busy": true,
+      "delay": 16,
+      "held_at": [
+        3,
+        4
+      ],
+      "grab_at": 19,
+      "escaped": false
+    },
+    {
+      "busy": true,
+      "delay": 9,
+      "held_at": [
+        3,
+        4
+      ],
+      "grab_at": 12,
+      "escaped": true
+    },
+    {
+      "busy": true,
+      "delay": 10,
+      "held_at": [
+        3,
+        4
+      ],
+      "grab_at": 13,
+      "escaped": true
+    },
+    {
+      "busy": true,
+      "delay": 11,
+      "held_at": [
+        3,
+        4
+      ],
+      "grab_at": 14,
+      "escaped": true
+    },
+    {
+      "busy": true,
+      "delay": 12,
+      "held_at": [
+        3,
+        4
+      ],
+      "grab_at": 15,
+      "escaped": false
+    }
+  ]
+}

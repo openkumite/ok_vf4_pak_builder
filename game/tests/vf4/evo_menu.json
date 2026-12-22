@@ -1,0 +1,583 @@
+{
+  "format": "vf4evo_modes",
+  "groups": {
+    "menu": {
+      "sMainSel_Arcade": {
+        "va": 5571184,
+        "words": [
+          1,
+          "sMainSel_VS",
+          "sMainSel_Arcade_Aoi",
+          65280,
+          4294967295,
+          0,
+          1,
+          0,
+          {
+            "str": "ARCADE"
+          }
+        ]
+      },
+      "sMainSel_Arcade_Aoi": {
+        "va": 5571232,
+        "words": [
+          257,
+          "sMainSel_Arcade_Sarah",
+          0,
+          555286273,
+          4294967295,
+          0,
+          1,
+          0,
+          {
+            "str": "AOI COURSE"
+          }
+        ]
+      },
+      "sMainSel_Arcade_Sarah": {
+        "va": 5571280,
+        "words": [
+          513,
+          "sMainSel_Arcade_Pai",
+          0,
+          572063490,
+          4294967295,
+          0,
+          1,
+          0,
+          {
+            "str": "SARAH COURSE"
+          }
+        ]
+      },
+      "sMainSel_Arcade_Pai": {
+        "va": 5571328,
+        "words": [
+          769,
+          "sMainSel_Arcade_Lion",
+          0,
+          588840707,
+          4294967295,
+          0,
+          1,
+          0,
+          {
+            "str": "PAI COURSE"
+          }
+        ]
+      },
+      "sMainSel_Arcade_Lion": {
+        "va": 5571376,
+        "words": [
+          1025,
+          "sMainSel_Arcade_Exit",
+          0,
+          605617924,
+          4294967295,
+          0,
+          1,
+          0,
+          {
+            "str": "LION COURSE"
+          }
+        ]
+      },
+      "sMainSel_Arcade_Exit": {
+        "va": 5571424,
+        "words": [
+          1281,
+          0,
+          0,
+          622395391,
+          4294967295,
+          0,
+          1,
+          1,
+          {
+            "str": "EXIT"
+          }
+        ]
+      },
+      "sMainSel_VS": {
+        "va": 5571472,
+        "words": [
+          1537,
+          "sMainSel_Kumite",
+          0,
+          16842502,
+          4294967295,
+          0,
+          1,
+          0,
+          {
+            "str": "VS"
+          }
+        ]
+      },
+      "sMainSel_Kumite": {
+        "va": 5571520,
+        "words": [
+          1793,
+          "sMainSel_Training",
+          0,
+          33619717,
+          4294967295,
+          0,
+          1,
+          0,
+          {
+            "str": "KUMITE"
+          }
+        ]
+      },
+      "sMainSel_Training": {
+        "va": 5571568,
+        "words": [
+          2049,
+          "sMainSel_Replay",
+          "sMainSel_Training_Command",
+          50397183,
+          4294967295,
+          0,
+          0,
+          0,
+          {
+            "str": "TRAINING"
+          }
+        ]
+      },
+      "sMainSel_Training_Command": {
+        "va": 5571616,
+        "words": [
+          2305,
+          "sMainSel_Training_Free",
+          0,
+          100859655,
+          4294967295,
+          0,
+          1,
+          0,
+          {
+            "str": "COMMAND"
+          }
+        ]
+      },
+      "sMainSel_Training_Free": {
+        "va": 5571664,
+        "words": [
+          2561,
+          "sMainSel_Training_Trial",
+          0,
+          117636872,
+          4294967295,
+          0,
+          1,
+          0,
+          {
+            "str": "FREE"
+          }
+        ]
+      },
+      "sMainSel_Training_Trial": {
+        "va": 5571712,
+        "words": [
+          2817,
+          "sMainSel_Training_Guide",
+          "sMainSel_Training_Trial_Tutorial",
+          134414335,
+          4294967295,
+          0,
+          0,
+          0,
+          {
+            "str": "TRIAL"
+          }
+        ]
+      },
+      "sMainSel_Training_Trial_Tutorial": {
+        "va": 5571760,
+        "words": [
+          3073,
+          "sMainSel_Training_Trial_Tactics",
+          0,
+          504889097,
+          4294967295,
+          0,
+          1,
+          0,
+          {
+            "str": "TUTORIAL"
+          }
+        ]
+      },
+      "sMainSel_Training_Trial_Tactics": {
+        "va": 5571808,
+        "words": [
+          3329,
+          "sMainSel_Training_Trial_Challenge",
+          0,
+          639106826,
+          4294967295,
+          0,
+          1,
+          0,
+          {
+            "str": "TACTICS"
+          }
+        ]
+      },
+      "sMainSel_Training_Trial_Challenge": {
+        "va": 5571856,
+        "words": [
+          3585,
+          "sMainSel_Training_Trial_Mission",
+          0,
+          521666315,
+          4294967295,
+          0,
+          1,
+          0,
+          {
+            "str": "CHALLENGE"
+          }
+        ]
+      },
+      "sMainSel_Training_Trial_Mission": {
+        "va": 5571904,
+        "words": [
+          3841,
+          "sMainSel_Training_Trial_Exit",
+          0,
+          655884044,
+          4294967295,
+          0,
+          1,
+          0,
+          {
+            "str": "MISSION"
+          }
+        ]
+      },
+      "sMainSel_Training_Trial_Exit": {
+        "va": 5571952,
+        "words": [
+          4097,
+          0,
+          0,
+          538443775,
+          4294967295,
+          0,
+          0,
+          1,
+          {
+            "str": "EXIT"
+          }
+        ]
+      },
+      "sMainSel_Training_Guide": {
+        "va": 5572000,
+        "words": [
+          4353,
+          "sMainSel_Training_Exit",
+          0,
+          486675469,
+          4294967295,
+          0,
+          0,
+          0,
+          {
+            "str": "GUIDE"
+          }
+        ]
+      },
+      "sMainSel_Training_Exit": {
+        "va": 5572048,
+        "words": [
+          4609,
+          0,
+          0,
+          151191551,
+          4294967295,
+          0,
+          0,
+          1,
+          {
+            "str": "EXIT"
+          }
+        ]
+      },
+      "sMainSel_Replay": {
+        "va": 5572096,
+        "words": [
+          4865,
+          "sMainSel_Options",
+          0,
+          67109646,
+          4294967295,
+          0,
+          0,
+          0,
+          {
+            "str": "REPLAY"
+          }
+        ]
+      },
+      "sMainSel_Options": {
+        "va": 5572144,
+        "words": [
+          5121,
+          0,
+          "sMainSel_Options_Settings",
+          83951615,
+          4294967295,
+          1,
+          0,
+          0,
+          {
+            "str": "OPTIONS"
+          }
+        ]
+      },
+      "sMainSel_Options_Settings": {
+        "va": 5572192,
+        "words": [
+          5377,
+          "sMainSel_Options_SysFile",
+          "sMainSel_Options_Game",
+          168099839,
+          4294967295,
+          0,
+          0,
+          0,
+          {
+            "str": "SETTINGS"
+          }
+        ]
+      },
+      "sMainSel_Options_Game": {
+        "va": 5572240,
+        "words": [
+          5633,
+          "sMainSel_Options_Sound",
+          0,
+          268765455,
+          4294967295,
+          0,
+          0,
+          0,
+          {
+            "str": "GAME"
+          }
+        ]
+      },
+      "sMainSel_Options_Sound": {
+        "va": 5572288,
+        "words": [
+          5889,
+          "sMainSel_Options_Controller",
+          0,
+          285542928,
+          4294967295,
+          0,
+          0,
+          0,
+          {
+            "str": "SOUND"
+          }
+        ]
+      },
+      "sMainSel_Options_Controller": {
+        "va": 5572336,
+        "words": [
+          6145,
+          "sMainSel_Options_Screen",
+          0,
+          302320401,
+          4294967295,
+          0,
+          0,
+          0,
+          {
+            "str": "CONTROLLER"
+          }
+        ]
+      },
+      "sMainSel_Options_Screen": {
+        "va": 5572384,
+        "words": [
+          6401,
+          "sMainSel_Options_Wallpaper",
+          0,
+          319096850,
+          4294967295,
+          0,
+          0,
+          0,
+          {
+            "str": "SCREEN"
+          }
+        ]
+      },
+      "sMainSel_Options_Wallpaper": {
+        "va": 5572432,
+        "words": [
+          6657,
+          "sMainSel_Options_Set_Exit",
+          0,
+          335875603,
+          4294967295,
+          0,
+          0,
+          0,
+          {
+            "str": "WALLPAPER"
+          }
+        ]
+      },
+      "sMainSel_Options_Set_Exit": {
+        "va": 5572480,
+        "words": [
+          6913,
+          0,
+          0,
+          352714751,
+          4294967295,
+          0,
+          0,
+          1,
+          {
+            "str": "EXIT"
+          }
+        ]
+      },
+      "sMainSel_Options_SysFile": {
+        "va": 5572528,
+        "words": [
+          7169,
+          "sMainSel_Options_Result",
+          "sMainSel_Options_Sys_Save",
+          184877055,
+          4294967295,
+          0,
+          0,
+          0,
+          {
+            "str": "SAVESYSTEMFILE"
+          }
+        ]
+      },
+      "sMainSel_Options_Sys_Save": {
+        "va": 5572576,
+        "words": [
+          7425,
+          "sMainSel_Options_Sys_Load",
+          0,
+          369496085,
+          4294967295,
+          0,
+          0,
+          0,
+          {
+            "str": "SAVE"
+          }
+        ]
+      },
+      "sMainSel_Options_Sys_Load": {
+        "va": 5572624,
+        "words": [
+          7681,
+          "sMainSel_Options_Sys_Exit",
+          0,
+          386273046,
+          4294967295,
+          0,
+          0,
+          0,
+          {
+            "str": "LOAD"
+          }
+        ]
+      },
+      "sMainSel_Options_Sys_Exit": {
+        "va": 5572672,
+        "words": [
+          7937,
+          0,
+          0,
+          403111935,
+          4294967295,
+          0,
+          0,
+          1,
+          {
+            "str": "EXIT"
+          }
+        ]
+      },
+      "sMainSel_Options_Result": {
+        "va": 5572720,
+        "words": [
+          8193,
+          "sMainSel_Options_InitData",
+          0,
+          201591828,
+          4294967295,
+          0,
+          0,
+          0,
+          {
+            "str": "RESULT"
+          }
+        ]
+      },
+      "sMainSel_Options_InitData": {
+        "va": 5572768,
+        "words": [
+          8449,
+          "sMainSel_Options_Special",
+          0,
+          235144986,
+          4294967295,
+          1,
+          0,
+          0,
+          {
+            "str": "INIT PLAYER DATA"
+          }
+        ]
+      },
+      "sMainSel_Options_Special": {
+        "va": 5572816,
+        "words": [
+          8961,
+          "sMainSel_Options_Exit",
+          0,
+          453251611,
+          4294967295,
+          1,
+          0,
+          0,
+          {
+            "str": "SPECIAL"
+          }
+        ]
+      },
+      "sMainSel_Options_Exit": {
+        "va": 5572864,
+        "words": [
+          8705,
+          0,
+          0,
+          470089727,
+          4294967295,
+          1,
+          0,
+          1,
+          {
+            "str": "EXIT"
+          }
+        ]
+      }
+    }
+  }
+}

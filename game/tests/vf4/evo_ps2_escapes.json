@@ -1,0 +1,357 @@
+{
+  "source": "PCSX2 2.8.2, SLUS-20616, 2026-12-05. Free training character states; P2 requested each loaded character throw via PINE, human P1 pressed neutral P+G at victim frame 2. Separate Brad trace checks control at 41/47. Dural retried after its training state settled.",
+  "rows": [
+    {
+      "fighter": "AKI",
+      "throw": 1065,
+      "victim": 1064,
+      "escape_at": 10,
+      "motions": [
+        1077,
+        1076
+      ],
+      "recovery": [
+        41,
+        47
+      ],
+      "yaw_change": [
+        0,
+        0
+      ],
+      "exit_yaw_change": [
+        -16384,
+        -3641
+      ]
+    },
+    {
+      "fighter": "AOI",
+      "throw": 1404,
+      "victim": 1407,
+      "escape_at": 11,
+      "motions": [
+        1406,
+        1405
+      ],
+      "recovery": [
+        48,
+        56
+      ],
+      "yaw_change": [
+        0,
+        0
+      ],
+      "exit_yaw_change": [
+        -16384,
+        0
+      ]
+    },
+    {
+      "fighter": "MUE",
+      "throw": 6231,
+      "victim": 6232,
+      "escape_at": 10,
+      "motions": [
+        728,
+        727
+      ],
+      "recovery": [
+        41,
+        47
+      ],
+      "yaw_change": [
+        -32768,
+        -32768
+      ],
+      "exit_yaw_change": [
+        16384,
+        3641
+      ]
+    },
+    {
+      "fighter": "JDK",
+      "throw": 5798,
+      "victim": 5799,
+      "escape_at": 10,
+      "motions": [
+        6071,
+        6070
+      ],
+      "recovery": [
+        49,
+        55
+      ],
+      "yaw_change": [
+        0,
+        0
+      ],
+      "exit_yaw_change": [
+        16384,
+        23665
+      ]
+    },
+    {
+      "fighter": "JAK",
+      "throw": 1998,
+      "victim": 1999,
+      "escape_at": 10,
+      "motions": [
+        6,
+        5
+      ],
+      "recovery": [
+        41,
+        47
+      ],
+      "yaw_change": [
+        0,
+        0
+      ],
+      "exit_yaw_change": [
+        -16384,
+        -3641
+      ]
+    },
+    {
+      "fighter": "JEF",
+      "throw": 2391,
+      "victim": 2392,
+      "escape_at": 10,
+      "motions": [
+        6,
+        5
+      ],
+      "recovery": [
+        41,
+        47
+      ],
+      "yaw_change": [
+        0,
+        0
+      ],
+      "exit_yaw_change": [
+        -16384,
+        -3641
+      ]
+    },
+    {
+      "fighter": "KAG",
+      "throw": 2616,
+      "victim": 2619,
+      "escape_at": 10,
+      "motions": [
+        2618,
+        2617
+      ],
+      "recovery": [
+        49,
+        55
+      ],
+      "yaw_change": [
+        0,
+        0
+      ],
+      "exit_yaw_change": [
+        16384,
+        18932
+      ]
+    },
+    {
+      "fighter": "LAU",
+      "throw": 2816,
+      "victim": 2819,
+      "escape_at": 19,
+      "motions": [
+        2818,
+        2817
+      ],
+      "recovery": [
+        87,
+        93
+      ],
+      "yaw_change": [
+        0,
+        0
+      ],
+      "exit_yaw_change": [
+        null,
+        null
+      ]
+    },
+    {
+      "fighter": "BOZ",
+      "throw": 5058,
+      "victim": 5059,
+      "escape_at": 20,
+      "motions": [
+        5061,
+        5060
+      ],
+      "recovery": [
+        87,
+        93
+      ],
+      "yaw_change": [
+        -1,
+        0
+      ],
+      "exit_yaw_change": [
+        null,
+        null
+      ]
+    },
+    {
+      "fighter": "LIO",
+      "throw": 3251,
+      "victim": 3252,
+      "escape_at": 10,
+      "motions": [
+        3250,
+        3249
+      ],
+      "recovery": [
+        37,
+        43
+      ],
+      "yaw_change": [
+        0,
+        0
+      ],
+      "exit_yaw_change": [
+        -16384,
+        16384
+      ]
+    },
+    {
+      "fighter": "PAI",
+      "throw": 3772,
+      "victim": 3773,
+      "escape_at": 10,
+      "motions": [
+        6,
+        5
+      ],
+      "recovery": [
+        41,
+        47
+      ],
+      "yaw_change": [
+        0,
+        0
+      ],
+      "exit_yaw_change": [
+        -16384,
+        -3641
+      ]
+    },
+    {
+      "fighter": "SAR",
+      "throw": 3810,
+      "victim": 3811,
+      "escape_at": 10,
+      "motions": [
+        3813,
+        3812
+      ],
+      "recovery": [
+        52,
+        60
+      ],
+      "yaw_change": [
+        0,
+        0
+      ],
+      "exit_yaw_change": [
+        -16384,
+        0
+      ]
+    },
+    {
+      "fighter": "SHN",
+      "throw": 4122,
+      "victim": 4125,
+      "escape_at": 10,
+      "motions": [
+        4124,
+        4123
+      ],
+      "recovery": [
+        50,
+        56
+      ],
+      "yaw_change": [
+        0,
+        0
+      ],
+      "exit_yaw_change": [
+        0,
+        0
+      ]
+    },
+    {
+      "fighter": "BLK",
+      "throw": 5566,
+      "victim": 5567,
+      "escape_at": 16,
+      "motions": [
+        5547,
+        5548
+      ],
+      "recovery": [
+        49,
+        55
+      ],
+      "yaw_change": [
+        0,
+        0
+      ],
+      "exit_yaw_change": [
+        16384,
+        18932
+      ]
+    },
+    {
+      "fighter": "WOL",
+      "throw": 4837,
+      "victim": 4838,
+      "escape_at": 10,
+      "motions": [
+        6,
+        5
+      ],
+      "recovery": [
+        41,
+        47
+      ],
+      "yaw_change": [
+        0,
+        0
+      ],
+      "exit_yaw_change": [
+        -16384,
+        -3641
+      ]
+    },
+    {
+      "fighter": "DUR",
+      "throw": 6309,
+      "victim": 6312,
+      "escape_at": 10,
+      "motions": [
+        6311,
+        6310
+      ],
+      "recovery": [
+        56,
+        56
+      ],
+      "yaw_change": [
+        0,
+        0
+      ],
+      "exit_yaw_change": [
+        0,
+        0
+      ]
+    }
+  ]
+}

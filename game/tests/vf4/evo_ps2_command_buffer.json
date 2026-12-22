@@ -1,0 +1,75 @@
+{
+  "source": "PCSX2 2.8.2 / SLUS-20616, 2026-12-05. Akira training; opponent moved to x=5 to make the jab whiff. Forced first jab 1079; one two-sample P press. Rows are sampled input/update frames relative to first jab frame 1. P at 13 expires, at 14 starts next jab on 25. Latest presses on 25/26 retain one-sample combining delay.",
+  "cases": [
+    {
+      "held_at": [
+        10,
+        11
+      ],
+      "second_jab_at": null
+    },
+    {
+      "held_at": [
+        11,
+        12
+      ],
+      "second_jab_at": null
+    },
+    {
+      "held_at": [
+        12,
+        13
+      ],
+      "second_jab_at": null
+    },
+    {
+      "held_at": [
+        13,
+        14
+      ],
+      "second_jab_at": null
+    },
+    {
+      "held_at": [
+        14,
+        15
+      ],
+      "second_jab_at": 25
+    },
+    {
+      "held_at": [
+        19,
+        20
+      ],
+      "second_jab_at": 25
+    },
+    {
+      "held_at": [
+        23,
+        24
+      ],
+      "second_jab_at": 25
+    },
+    {
+      "held_at": [
+        24,
+        25
+      ],
+      "second_jab_at": 25
+    },
+    {
+      "held_at": [
+        25,
+        26
+      ],
+      "second_jab_at": 26
+    },
+    {
+      "held_at": [
+        26,
+        27
+      ],
+      "second_jab_at": 27
+    }
+  ]
+}

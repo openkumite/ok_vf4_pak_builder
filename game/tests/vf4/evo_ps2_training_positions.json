@@ -1,0 +1,65 @@
+{
+  "source": "PCSX2 2.8.2 SLUS-20616, Free Training AKI/MUE TRA1, Position settings chosen through original menu on 2026-12-06; no position/motion writes.",
+  "cases": [
+    {
+      "command": 1,
+      "ring": 0,
+      "positions": [
+        [
+          -3.5999999046325684,
+          4.0,
+          0.0
+        ],
+        [
+          -1.7999999523162842,
+          4.0,
+          0.0
+        ]
+      ],
+      "yaws_s16": [
+        16384,
+        49152
+      ]
+    },
+    {
+      "command": 2,
+      "ring": 0,
+      "positions": [
+        [
+          1.7999999523162842,
+          4.0,
+          0.0
+        ],
+        [
+          3.5999999046325684,
+          4.0,
+          0.0
+        ]
+      ],
+      "yaws_s16": [
+        16384,
+        49152
+      ]
+    },
+    {
+      "command": 1,
+      "ring": 1,
+      "positions": [
+        [
+          -4.599999904632568,
+          4.0,
+          0.0
+        ],
+        [
+          -2.799999952316284,
+          4.0,
+          0.0
+        ]
+      ],
+      "yaws_s16": [
+        16384,
+        49152
+      ]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+# ok_vf4_pak_builder
+
+Makes Virtua Fighter 4 Evolution's game pak for [OpenKumite](https://github.com/openkumite/openkumite) from your own disc.
+
+```sh
+cargo run --release -- vf4 vf4.pak --vf4 "/path/to/Virtua Fighter 4 Evolution.cue"
+```
+
+Open the pak with `openkumite vf4.pak`, or add it in the launcher. It holds data from your disc: keep it for your own use.
+
+- `game/`: the game's logic (rules, menus, modes, picture)
+- `logic/`: the logic built as WASM, which goes into the pak; `sh build_logic.sh` builds it again
+- `src/`: the pak builder. [ok_vf4_converter](https://github.com/openkumite/ok_vf4_converter) reads the disc
+
+`sh check.sh` runs every check.

@@ -1,0 +1,736 @@
+{
+  "arcade": {
+    "format": "vf4evo_arcade",
+    "source": "SLUS_206.16 by symbol: cpu_mode_data_tbl, rank_diff_tbl; docs/modes_evo.md",
+    "courses": [
+      {
+        "course": 0,
+        "menu": "AOI COURSE",
+        "fights": [
+          {
+            "character": 10,
+            "name": "Aoi",
+            "stage": 21,
+            "stage_name": "NOH STAGE"
+          },
+          {
+            "character": 3,
+            "name": "Shun",
+            "stage": 20,
+            "stage_name": "CAV STAGE"
+          },
+          {
+            "character": 15,
+            "name": "Brad",
+            "stage": 1,
+            "stage_name": "NYC"
+          },
+          {
+            "character": 9,
+            "name": "Wolf",
+            "stage": 22,
+            "stage_name": "ARE STAGE"
+          },
+          {
+            "character": 1,
+            "name": "Sarah",
+            "stage": 0,
+            "stage_name": "ROME"
+          },
+          {
+            "character": 4,
+            "name": "Jeffry",
+            "stage": 5,
+            "stage_name": "UMI STAGE"
+          },
+          {
+            "character": 0,
+            "name": "Akira",
+            "stage": 16,
+            "stage_name": "DJO STAGE"
+          },
+          {
+            "character": 2,
+            "name": "Lau",
+            "stage": 23,
+            "stage_name": "BAN STAGE"
+          },
+          {
+            "character": 14,
+            "name": "Goh",
+            "stage": 17,
+            "stage_name": "GARDEN STAGE"
+          },
+          {
+            "character": 11,
+            "name": "Lei-Fei",
+            "stage": 4,
+            "stage_name": "YAM STAGE"
+          },
+          {
+            "character": 13,
+            "name": "Dural",
+            "stage": 15,
+            "stage_name": "DURAL STAGE"
+          }
+        ]
+      },
+      {
+        "course": 1,
+        "menu": "SARAH COURSE",
+        "fights": [
+          {
+            "character": 1,
+            "name": "Sarah",
+            "stage": 0,
+            "stage_name": "ROME"
+          },
+          {
+            "character": 6,
+            "name": "Jacky",
+            "stage": 1,
+            "stage_name": "NYC"
+          },
+          {
+            "character": 14,
+            "name": "Goh",
+            "stage": 16,
+            "stage_name": "DJO STAGE"
+          },
+          {
+            "character": 12,
+            "name": "Vanessa",
+            "stage": 19,
+            "stage_name": "HBR STAGE"
+          },
+          {
+            "character": 7,
+            "name": "Kage",
+            "stage": 17,
+            "stage_name": "GARDEN STAGE"
+          },
+          {
+            "character": 10,
+            "name": "Aoi",
+            "stage": 21,
+            "stage_name": "NOH STAGE"
+          },
+          {
+            "character": 4,
+            "name": "Jeffry",
+            "stage": 5,
+            "stage_name": "UMI STAGE"
+          },
+          {
+            "character": 8,
+            "name": "Lion",
+            "stage": 2,
+            "stage_name": "CAS STAGE"
+          },
+          {
+            "character": 15,
+            "name": "Brad",
+            "stage": 20,
+            "stage_name": "CAV STAGE"
+          },
+          {
+            "character": 5,
+            "name": "Pai",
+            "stage": 3,
+            "stage_name": "AQUARIUM"
+          },
+          {
+            "character": 13,
+            "name": "Dural",
+            "stage": 15,
+            "stage_name": "DURAL STAGE"
+          }
+        ]
+      },
+      {
+        "course": 2,
+        "menu": "PAI COURSE",
+        "fights": [
+          {
+            "character": 5,
+            "name": "Pai",
+            "stage": 3,
+            "stage_name": "AQUARIUM"
+          },
+          {
+            "character": 4,
+            "name": "Jeffry",
+            "stage": 5,
+            "stage_name": "UMI STAGE"
+          },
+          {
+            "character": 0,
+            "name": "Akira",
+            "stage": 16,
+            "stage_name": "DJO STAGE"
+          },
+          {
+            "character": 2,
+            "name": "Lau",
+            "stage": 23,
+            "stage_name": "BAN STAGE"
+          },
+          {
+            "character": 8,
+            "name": "Lion",
+            "stage": 2,
+            "stage_name": "CAS STAGE"
+          },
+          {
+            "character": 14,
+            "name": "Goh",
+            "stage": 1,
+            "stage_name": "NYC"
+          },
+          {
+            "character": 15,
+            "name": "Brad",
+            "stage": 20,
+            "stage_name": "CAV STAGE"
+          },
+          {
+            "character": 12,
+            "name": "Vanessa",
+            "stage": 19,
+            "stage_name": "HBR STAGE"
+          },
+          {
+            "character": 7,
+            "name": "Kage",
+            "stage": 17,
+            "stage_name": "GARDEN STAGE"
+          },
+          {
+            "character": 9,
+            "name": "Wolf",
+            "stage": 22,
+            "stage_name": "ARE STAGE"
+          },
+          {
+            "character": 13,
+            "name": "Dural",
+            "stage": 15,
+            "stage_name": "DURAL STAGE"
+          }
+        ]
+      },
+      {
+        "course": 3,
+        "menu": "LION COURSE",
+        "fights": [
+          {
+            "character": 8,
+            "name": "Lion",
+            "stage": 2,
+            "stage_name": "CAS STAGE"
+          },
+          {
+            "character": 15,
+            "name": "Brad",
+            "stage": 23,
+            "stage_name": "BAN STAGE"
+          },
+          {
+            "character": 9,
+            "name": "Wolf",
+            "stage": 22,
+            "stage_name": "ARE STAGE"
+          },
+          {
+            "character": 11,
+            "name": "Lei-Fei",
+            "stage": 4,
+            "stage_name": "YAM STAGE"
+          },
+          {
+            "character": 14,
+            "name": "Goh",
+            "stage": 17,
+            "stage_name": "GARDEN STAGE"
+          },
+          {
+            "character": 1,
+            "name": "Sarah",
+            "stage": 0,
+            "stage_name": "ROME"
+          },
+          {
+            "character": 6,
+            "name": "Jacky",
+            "stage": 1,
+            "stage_name": "NYC"
+          },
+          {
+            "character": 3,
+            "name": "Shun",
+            "stage": 20,
+            "stage_name": "CAV STAGE"
+          },
+          {
+            "character": 10,
+            "name": "Aoi",
+            "stage": 21,
+            "stage_name": "NOH STAGE"
+          },
+          {
+            "character": 0,
+            "name": "Akira",
+            "stage": 16,
+            "stage_name": "DJO STAGE"
+          },
+          {
+            "character": 13,
+            "name": "Dural",
+            "stage": 15,
+            "stage_name": "DURAL STAGE"
+          }
+        ]
+      }
+    ],
+    "rank_by_difficulty_and_stage": [
+      [
+        0,
+        1,
+        2,
+        3,
+        6,
+        6,
+        6,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      [
+        1,
+        2,
+        3,
+        7,
+        9,
+        10,
+        11,
+        12,
+        14,
+        16,
+        16,
+        16,
+        16,
+        16,
+        16,
+        16
+      ],
+      [
+        3,
+        4,
+        5,
+        12,
+        15,
+        16,
+        21,
+        23,
+        25,
+        26,
+        26,
+        26,
+        26,
+        26,
+        26,
+        26
+      ],
+      [
+        4,
+        6,
+        7,
+        17,
+        19,
+        20,
+        25,
+        26,
+        27,
+        28,
+        28,
+        28,
+        28,
+        28,
+        28,
+        28
+      ],
+      [
+        6,
+        8,
+        10,
+        25,
+        27,
+        30,
+        30,
+        30,
+        30,
+        30,
+        30,
+        30,
+        30,
+        30,
+        30,
+        30
+      ]
+    ],
+    "rank_rule": "CPU rank (0..30, the row of cpu_ai.json's cpu_rate_tbl) = rank_by_difficulty_and_stage[difficulty (user_back+8, OPTIONS)][cpu_chapter]; minus 5 (not below 0) when status_flag & 0x40000; 30 once the player has pressed nothing for 480 frames; Quest takes lva_get_enemy_rate, training its CPU level setting"
+  },
+  "manifest": {
+    "fighters": [
+      {
+        "char_id": 0,
+        "dir": "AKI"
+      },
+      {
+        "char_id": 1,
+        "dir": "SAR"
+      },
+      {
+        "char_id": 2,
+        "dir": "LAU"
+      },
+      {
+        "char_id": 3,
+        "dir": "SHN"
+      },
+      {
+        "char_id": 4,
+        "dir": "JEF"
+      },
+      {
+        "char_id": 5,
+        "dir": "PAI"
+      },
+      {
+        "char_id": 6,
+        "dir": "JAK"
+      },
+      {
+        "char_id": 7,
+        "dir": "KAG"
+      },
+      {
+        "char_id": 8,
+        "dir": "LIO"
+      },
+      {
+        "char_id": 9,
+        "dir": "WOL"
+      },
+      {
+        "char_id": 10,
+        "dir": "AOI"
+      },
+      {
+        "char_id": 11,
+        "dir": "BOZ"
+      },
+      {
+        "char_id": 12,
+        "dir": "BLK"
+      },
+      {
+        "char_id": 14,
+        "dir": "JDK"
+      },
+      {
+        "char_id": 15,
+        "dir": "MUE"
+      },
+      {
+        "char_id": 13,
+        "dir": "DUR"
+      }
+    ],
+    "stages": [
+      {
+        "code": "WAV"
+      },
+      {
+        "code": "ARE"
+      },
+      {
+        "code": "CAV"
+      },
+      {
+        "code": "NYC"
+      },
+      {
+        "code": "CAS"
+      },
+      {
+        "code": "UMI"
+      },
+      {
+        "code": "NOH"
+      },
+      {
+        "code": "HBR"
+      },
+      {
+        "code": "SUI"
+      },
+      {
+        "code": "YAM"
+      },
+      {
+        "code": "DJO"
+      },
+      {
+        "code": "ROM"
+      },
+      {
+        "code": "BAN"
+      },
+      {
+        "code": "GDN"
+      },
+      {
+        "code": "DUR"
+      },
+      {
+        "code": "VIP"
+      },
+      {
+        "code": "EDT"
+      },
+      {
+        "code": "TRA1"
+      },
+      {
+        "code": "TRA2"
+      },
+      {
+        "code": "TRA3"
+      },
+      {
+        "code": "TRA4"
+      },
+      {
+        "code": "VF1_01"
+      },
+      {
+        "code": "VF1_02"
+      },
+      {
+        "code": "VF1_03"
+      },
+      {
+        "code": "VF1_04"
+      },
+      {
+        "code": "VF1_05"
+      },
+      {
+        "code": "VF1_06"
+      },
+      {
+        "code": "VF1_07"
+      },
+      {
+        "code": "VF1_08"
+      },
+      {
+        "code": "VF1_09"
+      },
+      {
+        "code": "ARE_OLD"
+      },
+      {
+        "code": "CAV_OLD"
+      },
+      {
+        "code": "NYC_OLD"
+      },
+      {
+        "code": "CAS_OLD"
+      },
+      {
+        "code": "UMI_OLD"
+      },
+      {
+        "code": "NOH_OLD"
+      },
+      {
+        "code": "HBR_OLD"
+      },
+      {
+        "code": "SUI_OLD"
+      },
+      {
+        "code": "YAM_OLD"
+      },
+      {
+        "code": "DJO_OLD"
+      },
+      {
+        "code": "ROM_OLD"
+      },
+      {
+        "code": "BAN_OLD"
+      },
+      {
+        "code": "GDN_OLD"
+      },
+      {
+        "code": "DUR_OLD"
+      }
+    ]
+  },
+  "stages": {
+    "stages": [
+      {
+        "code": "ROM"
+      },
+      {
+        "code": "NYC"
+      },
+      {
+        "code": "CAS"
+      },
+      {
+        "code": "SUI"
+      },
+      {
+        "code": "YAM"
+      },
+      {
+        "code": "UMI"
+      },
+      {
+        "code": "WAV"
+      },
+      {
+        "code": "TRA1"
+      },
+      {
+        "code": "TRA2"
+      },
+      {
+        "code": "TRA3"
+      },
+      {
+        "code": "TRA4"
+      },
+      {
+        "code": "EDT"
+      },
+      {
+        "code": "DDF"
+      },
+      {
+        "code": "DEBUG1"
+      },
+      {
+        "code": "DEBUG2"
+      },
+      {
+        "code": "DUR"
+      },
+      {
+        "code": "DJO"
+      },
+      {
+        "code": "GDN"
+      },
+      {
+        "code": "VIP"
+      },
+      {
+        "code": "HBR"
+      },
+      {
+        "code": "CAV"
+      },
+      {
+        "code": "NOH"
+      },
+      {
+        "code": "ARE"
+      },
+      {
+        "code": "BAN"
+      },
+      {
+        "code": "VF1_01"
+      },
+      {
+        "code": "VF1_02"
+      },
+      {
+        "code": "VF1_03"
+      },
+      {
+        "code": "VF1_04"
+      },
+      {
+        "code": "VF1_05"
+      },
+      {
+        "code": "VF1_06"
+      },
+      {
+        "code": "VF1_07"
+      },
+      {
+        "code": "VF1_08"
+      },
+      {
+        "code": "VF1_09"
+      },
+      {
+        "code": "ROM_OLD"
+      },
+      {
+        "code": "NYC_OLD"
+      },
+      {
+        "code": "CAS_OLD"
+      },
+      {
+        "code": "SUI_OLD"
+      },
+      {
+        "code": "YAM_OLD"
+      },
+      {
+        "code": "UMI_OLD"
+      },
+      {
+        "code": "DUR_OLD"
+      },
+      {
+        "code": "DJO_OLD"
+      },
+      {
+        "code": "GDN_OLD"
+      },
+      {
+        "code": "HBR_OLD"
+      },
+      {
+        "code": "CAV_OLD"
+      },
+      {
+        "code": "NOH_OLD"
+      },
+      {
+        "code": "ARE_OLD"
+      },
+      {
+        "code": "BAN_OLD"
+      }
+    ]
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "source": "SLUS_206.16, Arcade character selection; PINE read of cursor byte 0x747a38 before/after injected controller directions, 2026-12-06. Retail cells 1..15; cell 0 locked.",
+  "transitions": [
+    {
+      "before": 8,
+      "key": "up",
+      "after": 8
+    },
+    {
+      "before": 8,
+      "key": "down",
+      "after": 8
+    },
+    {
+      "before": 8,
+      "key": "right",
+      "after": 9
+    },
+    {
+      "before": 9,
+      "key": "up",
+      "after": 1
+    },
+    {
+      "before": 1,
+      "key": "down",
+      "after": 9
+    },
+    {
+      "before": 9,
+      "key": "left",
+      "after": 8
+    },
+    {
+      "before": 8,
+      "key": "left",
+      "after": 15
+    },
+    {
+      "before": 15,
+      "key": "up",
+      "after": 7
+    },
+    {
+      "before": 7,
+      "key": "down",
+      "after": 15
+    },
+    {
+      "before": 15,
+      "key": "right",
+      "after": 8
+    },
+    {
+      "before": 8,
+      "key": "up",
+      "after": 8
+    }
+  ]
+}

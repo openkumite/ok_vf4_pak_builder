@@ -1,0 +1,62 @@
+[workspace]
+members = ["game"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+ok_pak_common = { path = "../ok_pak_common" }
+ok_vf4_converter = { path = "../ok_vf4_converter", default-features = false }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+
+[package]
+name = "ok_vf4_pak_builder"
+description = "Makes Virtua Fighter 4 Evolution's game pak for OpenKumite from the player's own disc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pak-vf4"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+ok_pak_common = { workspace = true, features = ["builder"] }
+ok_vf4_converter.workspace = true
+
+[dev-dependencies]
+kumite_pak = { path = "../openkumite/crates/kumite_pak" }
+serde_json = "1"
+
+[lints]
+workspace = true
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# the logic (build_logic.sh)
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = true

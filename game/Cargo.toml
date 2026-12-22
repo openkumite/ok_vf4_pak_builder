@@ -1,0 +1,36 @@
+[package]
+name = "vf4_pak"
+description = "Virtua Fighter 4 Evolution: its rules, menus, modes and picture, the logic of its game pak"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[features]
+default = ["game"]
+# the pak itself: without it, a part of another pak
+game = []
+
+[dependencies]
+anyhow.workspace = true
+glam = { version = "=0.34.3", features = ["bytemuck", "libm", "scalar-math", "serde"] }
+kumite_assets = { path = "../../openkumite/crates/kumite_assets" }
+kumite_fs = { path = "../../openkumite/crates/kumite_fs" }
+kumite_settings = { path = "../../openkumite/crates/kumite_settings" }
+kumite_sdk = { path = "../../openkumite/crates/kumite_sdk", features = ["ui"] }
+libm = "=0.2.16"
+ok_pak_common.workspace = true
+png = "0.18"
+ok_vf4_converter.workspace = true
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+
+[dev-dependencies]
+sha2 = "0.11"
+
+[lints]
+workspace = true

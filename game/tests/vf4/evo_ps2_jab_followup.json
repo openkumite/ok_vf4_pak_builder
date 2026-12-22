@@ -1,0 +1,55 @@
+{
+  "source": "PCSX2 2.8.2 / SLUS-20616, 2026-12-05. Human Akira P, release, P; opponent x=5 makes attacks whiff. First jab 1079 frame 1 is update 1; initial P samples are 0/1. A second P within the combo window starts follow-up 1332; P on update 24 starts a fresh jab on 25, P on 25 starts it on 26.",
+  "cases": [
+    {
+      "held_at": [
+        0,
+        1,
+        13,
+        14
+      ],
+      "next_at": 14,
+      "next_motion": 1332
+    },
+    {
+      "held_at": [
+        0,
+        1,
+        14,
+        15
+      ],
+      "next_at": 15,
+      "next_motion": 1332
+    },
+    {
+      "held_at": [
+        0,
+        1,
+        19,
+        20
+      ],
+      "next_at": 20,
+      "next_motion": 1332
+    },
+    {
+      "held_at": [
+        0,
+        1,
+        24,
+        25
+      ],
+      "next_at": 25,
+      "next_motion": 1079
+    },
+    {
+      "held_at": [
+        0,
+        1,
+        25,
+        26
+      ],
+      "next_at": 26,
+      "next_motion": 1079
+    }
+  ]
+}

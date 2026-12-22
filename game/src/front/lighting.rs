@@ -8,7 +8,7 @@ pub(super) struct Lighting {
     search: Option<SearchLights>,
     code: String,
     ticks: u64,
-    surfaces: Vec<(usize, kumite_assets::vf4::Part)>,
+    surfaces: Vec<(usize, ok_pak_assets::vf4::Part)>,
     base: Option<crate::gpu::StageLight>,
     specular: Vec<(Vec3, Vec3)>,
     fence_group: Option<u64>,
@@ -18,7 +18,7 @@ pub(super) struct Lighting {
 }
 
 struct Beam {
-    part: kumite_assets::vf4::Part,
+    part: ok_pak_assets::vf4::Part,
     mesh: StaticMesh,
     side: usize,
     scenery: bool,
@@ -26,7 +26,7 @@ struct Beam {
 }
 
 impl Lighting {
-    pub(super) fn load(r: &Renderer, root: &Path, code: &str, parts: &[&kumite_assets::vf4::Part], base: Option<crate::gpu::StageLight>, fence_group: Option<u64>) -> Result<Option<Self>> {
+    pub(super) fn load(r: &Renderer, root: &Path, code: &str, parts: &[&ok_pak_assets::vf4::Part], base: Option<crate::gpu::StageLight>, fence_group: Option<u64>) -> Result<Option<Self>> {
         if !matches!(code, "NYC" | "SUI" | "ARE" | "ROM" | "YAM") && !parts.iter().any(|p| p.specular.iter().any(|v| *v > 0.0)) {
             return Ok(None);
         }
@@ -177,6 +177,6 @@ impl Lighting {
     }
 }
 
-fn beam_vertices(part: &kumite_assets::vf4::Part, transform: Mat4) -> Vec<StaticVertex> {
+fn beam_vertices(part: &ok_pak_assets::vf4::Part, transform: Mat4) -> Vec<StaticVertex> {
     part.vertices.iter().zip(&part.colors).map(|(v, c)| StaticVertex { pos: transform.transform_point3(Vec3::from(v.pos)).to_array(), uv: v.uv, color: *c, cell: [0.0; 4], normal: [0.0; 4] }).collect()
 }

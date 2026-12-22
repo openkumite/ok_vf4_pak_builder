@@ -18,7 +18,7 @@ game = []
 [dependencies]
 anyhow.workspace = true
 glam = { version = "=0.34.3", features = ["bytemuck", "libm", "scalar-math", "serde"] }
-kumite_assets = { path = "../../openkumite/crates/kumite_assets" }
+ok_pak_assets = { path = "../../ok_pak_common/assets" }
 kumite_fs = { path = "../../openkumite/crates/kumite_fs" }
 kumite_settings = { path = "../../openkumite/crates/kumite_settings" }
 kumite_sdk = { path = "../../openkumite/crates/kumite_sdk", features = ["ui"] }

@@ -6,8 +6,8 @@ use crate::rules as vf4;
 use crate::rules::fight::{Buttons, Fight, Setup};
 use anyhow::{Context, Result};
 use glam::{Mat4, Vec3};
-use kumite_assets::vf4::{Blend, Model};
 use kumite_sdk::ui::Painter;
+use ok_pak_assets::vf4::{Blend, Model};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -20,9 +20,9 @@ mod snow;
 mod thunder;
 
 /// One drawn part of a fighter: its mesh on the fighter's bones, its hand-shape group (`hand_l_3`...).
-struct Piece {
-    model: SkinnedModel,
-    group: Option<String>,
+pub struct Piece {
+    pub model: SkinnedModel,
+    pub group: Option<String>,
     expression: bool,
     cloth: Option<cloth::Cloth>,
     shadow_offset: Option<usize>,
@@ -30,9 +30,9 @@ struct Piece {
 }
 
 /// A fighter's model: its parts, and for each skin joint the rig joint posing it and its inverse bind.
-struct Body {
-    pieces: Vec<Piece>,
-    joints: Vec<(usize, Mat4)>,
+pub struct Body {
+    pub pieces: Vec<Piece>,
+    pub joints: Vec<(usize, Mat4)>,
     faces: Vec<Body>,
     talking: Option<TalkingFace>,
     shadow_piece: Option<usize>,
@@ -114,7 +114,7 @@ fn stage_fences(r: &Renderer, root: &Path, code: &str, floor: f32, light: Option
     Ok(out)
 }
 
-fn stage_animations(r: &Renderer, root: &Path, record: &serde_json::Value, parts: &[&kumite_assets::vf4::Part]) -> Result<Vec<StageAnimation>> {
+fn stage_animations(r: &Renderer, root: &Path, record: &serde_json::Value, parts: &[&ok_pak_assets::vf4::Part]) -> Result<Vec<StageAnimation>> {
     let Some(file) = record["animation"].as_str() else { return Ok(Vec::new()) };
     let table: serde_json::Value = serde_json::from_slice(&kumite_fs::read(&root.join(file))?)?;
     anyhow::ensure!(table["format"] == "vf4evo_stage_textures", "unknown stage texture animation format");
@@ -152,7 +152,7 @@ fn stage_animations(r: &Renderer, root: &Path, record: &serde_json::Value, parts
                 let info = reader.next_frame(&mut bytes)?;
                 anyhow::ensure!(info.color_type == png::ColorType::Rgba, "stage animation frame must be RGBA");
                 bytes.truncate(info.buffer_size());
-                frames.push(image_texture(r, part, &kumite_assets::Image { width: info.width, height: info.height, rgba: bytes }));
+                frames.push(image_texture(r, part, &ok_pak_assets::Image { width: info.width, height: info.height, rgba: bytes }));
             }
             crate::note!("stage texture {}: {} frames on {} parts", track["name"], frames.len(), targets.len());
             out.push(StageAnimation { clock, frames, targets });
@@ -186,9 +186,9 @@ pub struct Scene {
     /// Where Command Training counts down over the opponent.
     count_plate: Option<(u8, [f32; 2])>,
     /// the stage's music (stages.json's bgm; Training's by P1's character), looped from its loop point
-    pub music: Option<kumite_assets::sound::Track>,
+    pub music: Option<ok_pak_assets::sound::Track>,
     /// the sound effects this step asked for (Scene::sounds; the caller plays them)
-    pub sounds: Vec<kumite_assets::sound::Sound>,
+    pub sounds: Vec<ok_pak_assets::sound::Sound>,
     /// gameplay/sounds.json and audio/se.json, and the pack's root
     pub sound_ids: serde_json::Value,
     se: serde_json::Value,
@@ -199,19 +199,19 @@ pub struct Scene {
 /// Stage `code`'s music: its stages.json bgm (`current_stgsnd` +2), the training rooms' by P1's character
 /// (`chara_to_stage_bgm`; Goh's and Brad's none: the PS2 picks one of the first 13 at random, here the first), as
 /// audio/music.json converted it.
-pub fn music(root: &Path, code: &str, char_id: usize) -> Option<kumite_assets::sound::Track> {
+pub fn music(root: &Path, code: &str, char_id: usize) -> Option<ok_pak_assets::sound::Track> {
     let json = |f: &str| kumite_fs::read(&root.join(f)).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
     let (stages, tracks) = (json("gameplay/stages.json")?, json("audio/music.json")?);
     let stage = stages["stages"].as_array()?.iter().find(|s| s["code"] == code)?;
     let training = &stages["training_bgm_by_character"];
     let bgm = if stage["bgm"].is_null() && code.starts_with("TRA") { training.get(char_id).filter(|b| !b.is_null()).or(training.get(0))? } else { &stage["bgm"] };
     let t = &tracks["tracks"][bgm["disc"].as_str()?];
-    let mut track = kumite_assets::sound::Track::plain(&root.join(t["file"].as_str()?), true);
+    let mut track = ok_pak_assets::sound::Track::plain(&root.join(t["file"].as_str()?), true);
     track.loop_at = t["loop_seconds"].as_f64().unwrap_or(0.0);
     Some(track)
 }
 
-pub fn stream_music(root: &Path, sounds: &serde_json::Value, id: usize, looping: bool) -> Option<kumite_assets::sound::Track> {
+pub fn stream_music(root: &Path, sounds: &serde_json::Value, id: usize, looping: bool) -> Option<ok_pak_assets::sound::Track> {
     let sound = &sounds["ids"][id];
     if sound[0].as_u64()? != 32766 {
         return None;
@@ -219,18 +219,18 @@ pub fn stream_music(root: &Path, sounds: &serde_json::Value, id: usize, looping:
     stream_track(root, sounds, sound[1].as_u64()? as usize, looping)
 }
 
-pub fn stream_track(root: &Path, sounds: &serde_json::Value, index: usize, looping: bool) -> Option<kumite_assets::sound::Track> {
+pub fn stream_track(root: &Path, sounds: &serde_json::Value, index: usize, looping: bool) -> Option<ok_pak_assets::sound::Track> {
     let stream = sounds["streams"][index][0].as_str()?;
     let tracks: serde_json::Value = serde_json::from_slice(&kumite_fs::read(&root.join("audio/music.json")).ok()?).ok()?;
     let t = &tracks["tracks"][format!("VF4STRMS/{}", stream.to_uppercase())];
-    let mut track = kumite_assets::sound::Track::plain(&root.join(t["file"].as_str()?), looping);
+    let mut track = ok_pak_assets::sound::Track::plain(&root.join(t["file"].as_str()?), looping);
     track.loop_at = t["loop_seconds"].as_f64().unwrap_or(0.0);
     Some(track)
 }
 
 /// MOTHEAD type 2 is pp_cv: category in the high byte, index in the low
 /// byte (cv_req 0x2cca20). Voices use each character's bank, not SE_FD.
-pub fn character_voice(root: &Path, ids: &serde_json::Value, se: &serde_json::Value, character: usize, side: usize, code: i32) -> Option<kumite_assets::sound::Sound> {
+pub fn character_voice(root: &Path, ids: &serde_json::Value, se: &serde_json::Value, character: usize, side: usize, code: i32) -> Option<ok_pak_assets::sound::Sound> {
     let code = usize::try_from(code).ok()?;
     let category = ["attack", "throw", "win", "special", "damage", "lose", "victory", "fall", "enter", "continue"].get(code >> 8)?;
     let ch = &ids["characters"][character];
@@ -248,7 +248,7 @@ pub fn character_voice(root: &Path, ids: &serde_json::Value, se: &serde_json::Va
     } else {
         return None;
     };
-    Some(kumite_assets::sound::Sound { file, volume: 1.0, speed: 1.0, voice: Some(48 + side as u8), loop_at: None })
+    Some(ok_pak_assets::sound::Sound { file, volume: 1.0, speed: 1.0, voice: Some(48 + side as u8), loop_at: None })
 }
 
 /// The `arg` value of a command line option.
@@ -256,17 +256,17 @@ pub fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
 }
 
-fn texture(r: &Renderer, p: &kumite_assets::vf4::Part) -> Arc<crate::gpu::Texture> {
+fn texture(r: &Renderer, p: &ok_pak_assets::vf4::Part) -> Arc<crate::gpu::Texture> {
     match &p.texture {
         Some(t) => image_texture(r, p, t),
         None => r.texture(1, 1, &p.color.map(|c| (c.clamp(0.0, 1.0) * 255.0) as u8)),
     }
 }
 
-fn image_texture(r: &Renderer, p: &kumite_assets::vf4::Part, t: &kumite_assets::Image) -> Arc<crate::gpu::Texture> {
+fn image_texture(r: &Renderer, p: &ok_pak_assets::vf4::Part, t: &ok_pak_assets::Image) -> Arc<crate::gpu::Texture> {
     // (an opaque material's alpha is a gloss factor for an added pass, not see-through: vf4conv's gltf.rs; the
     // material's diffuse tints its texture, bind_texture_mater_list2: Lion's vest, Akira's belt)
-    let opaque = |t: &kumite_assets::Image| -> Vec<u8> {
+    let opaque = |t: &ok_pak_assets::Image| -> Vec<u8> {
         let mut rgba = t.rgba.clone();
         if p.color != [1.0; 4] {
             for px in rgba.as_chunks_mut::<4>().0 {
@@ -283,7 +283,7 @@ fn image_texture(r: &Renderer, p: &kumite_assets::vf4::Part, t: &kumite_assets::
     r.texture_addressed(t.width, t.height, &opaque(t), [p.tiled, p.tiled_v])
 }
 
-fn body(r: &Renderer, model: &Model, rig: &[vf4::data::Joint], shadow: bool) -> Body {
+pub fn body(r: &Renderer, model: &Model, rig: &[vf4::data::Joint], shadow: bool) -> Body {
     let joints = model.joints.iter().zip(&model.inverse_bind).map(|(name, ib)| (rig.iter().position(|j| &j.name == name).unwrap_or(0), *ib)).collect();
     let mut pieces = model
         .parts
@@ -357,7 +357,7 @@ fn body(r: &Renderer, model: &Model, rig: &[vf4::data::Joint], shadow: bool) -> 
 }
 
 impl Body {
-    fn upload(&self, r: &Renderer, worlds: &[Mat4]) {
+    pub fn upload(&self, r: &Renderer, worlds: &[Mat4]) {
         let bones: Vec<Mat4> = self.joints.iter().map(|(j, ib)| worlds.get(*j).copied().unwrap_or(Mat4::IDENTITY) * *ib).collect();
         for p in &self.pieces {
             r.update_bones(&p.model, &bones);
@@ -375,7 +375,7 @@ impl Body {
         let data = &setup.fighters[i];
         self.advance_cloth(&pose, &data.joints, &data.spheres, setup.stage.floor_y, fight.frame);
     }
-    fn advance_cloth(&mut self, pose: &[Mat4], joints: &[vf4::data::Joint], spheres: &[vf4::data::Sphere], floor: f32, frame: u64) {
+    pub fn advance_cloth(&mut self, pose: &[Mat4], joints: &[vf4::data::Joint], spheres: &[vf4::data::Sphere], floor: f32, frame: u64) {
         let bones: Vec<_> = self.joints.iter().map(|(j, ib)| pose.get(*j).copied().unwrap_or(Mat4::IDENTITY) * *ib).collect();
         let spheres: Vec<_> = spheres
             .iter()
@@ -413,7 +413,7 @@ pub struct Arena {
     shadow_vec: Vec3,
 }
 
-fn read_model(path: &Path) -> Result<Model> {
+pub fn read_model(path: &Path) -> Result<Model> {
     Model::from_glb(&kumite_fs::read(path).with_context(|| format!("reading {}", path.display()))?)
 }
 
@@ -663,7 +663,7 @@ impl Arena {
 // fraction actually skin vertices. Keep root slot zero for cloth and
 // compact the palette before building either the mesh or its shadow.
 // The renderer reserves the last uniform for its optional model matrix.
-fn costume_model(path: &Path) -> Result<Model> {
+pub fn costume_model(path: &Path) -> Result<Model> {
     let mut model = read_model(path)?;
     if model.joints.len() >= crate::gpu::MAX_BONES {
         let mut used = vec![false; model.joints.len()];
@@ -951,7 +951,7 @@ impl Scene {
             // cmtrWazaCheckDisp requests 0x904. Port 9 holds Training's
             // unique bank here, not the character selector's bank.
             if let Some(path) = self.se_file("SE_PS2_UNQ_TRAINING", 1, 4) {
-                self.sounds.push(kumite_assets::sound::Sound { file: path, volume: 1.0, speed: 1.0, voice: None, loop_at: None });
+                self.sounds.push(ok_pak_assets::sound::Sound { file: path, volume: 1.0, speed: 1.0, voice: None, loop_at: None });
             }
         }
         if let Some(h) = &mut self.hud {
@@ -1039,7 +1039,7 @@ impl Scene {
                     continue;
                 }
                 if let Source::VoiceStop(side) = cue.source {
-                    voice_stops.push(kumite_assets::sound::Sound { file: Default::default(), volume: 1.0, speed: 1.0, voice: Some(48 + side as u8), loop_at: None });
+                    voice_stops.push(ok_pak_assets::sound::Sound { file: Default::default(), volume: 1.0, speed: 1.0, voice: Some(48 + side as u8), loop_at: None });
                     continue;
                 }
                 let bank = match cue.source {
@@ -1058,7 +1058,7 @@ impl Scene {
             }
         }
         self.sounds =
-            want.into_iter().filter_map(|(b, set, seq)| self.se_file(&b, set, seq)).map(|file| kumite_assets::sound::Sound { file, volume: 1.0, speed: 1.0, voice: None, loop_at: None }).collect();
+            want.into_iter().filter_map(|(b, set, seq)| self.se_file(&b, set, seq)).map(|file| ok_pak_assets::sound::Sound { file, volume: 1.0, speed: 1.0, voice: None, loop_at: None }).collect();
         // A catch stops the previous attack voice before the new paired
         // motion's frame-zero voice can start on the same mixer channel.
         self.sounds.extend(voice_stops);
@@ -1288,7 +1288,7 @@ fn rob_light(v: &serde_json::Value, code: &str) -> Option<crate::gpu::StageLight
     stage_light(v, code, "ROB_LIGHT")
 }
 
-fn lit_stage_color(mut color: [f32; 4], normal: Vec3, part: &kumite_assets::vf4::Part, light: Option<&crate::gpu::StageLight>) -> [f32; 4] {
+fn lit_stage_color(mut color: [f32; 4], normal: Vec3, part: &ok_pak_assets::vf4::Part, light: Option<&crate::gpu::StageLight>) -> [f32; 4] {
     if !part.has_normals || part.display_flags & 0x200_0000 != 0 {
         return color;
     }

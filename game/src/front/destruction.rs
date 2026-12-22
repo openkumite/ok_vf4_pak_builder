@@ -46,7 +46,7 @@ impl Source {
         }
     }
 }
-fn vertices(p: &kumite_assets::vf4::Part, m: Mat4) -> Vec<StaticVertex> {
+fn vertices(p: &ok_pak_assets::vf4::Part, m: Mat4) -> Vec<StaticVertex> {
     p.vertices.iter().zip(&p.colors).map(|(v, c)| StaticVertex { pos: m.transform_point3(v.pos.into()).to_array(), uv: v.uv, color: *c, cell: [0.0; 4], normal: [0.0; 4] }).collect()
 }
 struct Fence {

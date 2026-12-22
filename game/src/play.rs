@@ -10,9 +10,9 @@ use crate::rules::{self as vf4, fight::Buttons, menu::ROSTER};
 use crate::{art, note};
 use anyhow::{Context, Result};
 use glam::Vec3;
-use kumite_assets::sound::{Sound, Track};
 use kumite_sdk::ui::{pos2, Align2, Color32, FontId, Painter, Texture};
 use kumite_sdk::{button, Input, Key};
+use ok_pak_assets::sound::{Sound, Track};
 use std::path::{Path, PathBuf};
 
 fn play_music(track: Option<&Track>) {

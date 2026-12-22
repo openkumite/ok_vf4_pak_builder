@@ -1,7 +1,7 @@
 //! Receivers use the arena geometry; no reflection leaks beyond its edge.
 use super::*;
 
-pub(super) fn receivers(r: &Renderer, code: &str, parts: &[&kumite_assets::vf4::Part], floor: f32) -> Option<StaticMesh> {
+pub(super) fn receivers(r: &Renderer, code: &str, parts: &[&ok_pak_assets::vf4::Part], floor: f32) -> Option<StaticMesh> {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
     for part in parts.iter().filter(|p| match code {
@@ -118,7 +118,7 @@ impl WaterSurface {
 
 /// Only planar authored mirmap panes can use a planar capture. Curved
 /// ornaments remain separate from this path.
-pub(super) fn glass_plane(part: &kumite_assets::vf4::Part) -> Option<glam::Vec4> {
+pub(super) fn glass_plane(part: &ok_pak_assets::vf4::Part) -> Option<glam::Vec4> {
     if part.display_flags & 8 == 0 || part.blend != Blend::Blend {
         return None;
     }
@@ -141,7 +141,7 @@ pub(super) fn glass_plane(part: &kumite_assets::vf4::Part) -> Option<glam::Vec4>
     Some(plane)
 }
 
-pub(super) fn glass(r: &Renderer, part: &kumite_assets::vf4::Part, plane: glam::Vec4) -> StaticMesh {
+pub(super) fn glass(r: &Renderer, part: &ok_pak_assets::vf4::Part, plane: glam::Vec4) -> StaticMesh {
     let vertices: Vec<_> =
         part.vertices.iter().zip(&part.colors).map(|(v, c)| StaticVertex { pos: v.pos, uv: v.uv, color: *c, cell: [0.0, 0.0, 0.0, -1.0], normal: [plane.x, plane.y, plane.z, 0.0] }).collect();
     r.static_mesh(&vertices, &part.indices, r.texture(1, 1, &[255; 4])).reflecting(plane)

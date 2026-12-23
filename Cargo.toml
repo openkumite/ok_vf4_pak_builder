@@ -36,6 +36,12 @@ publish.workspace = true
 name = "pak-vf4"
 path = "src/main.rs"
 
+# (an example, so that a builder that uses this one does not have two of them)
+[[example]]
+name = "module"
+path = "src/module.rs"
+crate-type = ["cdylib"]
+
 [dependencies]
 anyhow.workspace = true
 ok_pak_common = { workspace = true, features = ["builder"] }

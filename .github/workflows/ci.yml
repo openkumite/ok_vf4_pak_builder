@@ -1,0 +1,23 @@
+# This builder's checks, and its module (vf4.builder) as a release for a tag vX.Y.Z, by the workflow all pak builders
+# share. siblings.txt names the commits of the projects it is built from.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  builder:
+    uses: openkumite/ok_pak_common/.github/workflows/builder.yml@builder-releases
+    permissions:
+      contents: write

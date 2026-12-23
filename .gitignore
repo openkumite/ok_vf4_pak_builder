@@ -1,4 +1,7 @@
 /target/
+/logic/
+*.wasm
+*.builder
 /out/
 *.cue
 *.iso

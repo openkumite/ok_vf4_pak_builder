@@ -11,6 +11,7 @@ pub const GAME: Game = Game {
     id: "vf4",
     name: "Virtua Fighter 4 Evolution",
     version: "1.0",
+    data: 0,
     stage: Some("ALPHA"),
     inputs: &[Input {
         id: "vf4",
@@ -30,6 +31,9 @@ pub struct Vf4;
 impl PakBuilder for Vf4 {
     fn games(&self) -> &'static [Game] {
         &[GAME]
+    }
+    fn logic(&self) -> &'static [u8] {
+        LOGIC
     }
     fn build(&self, game: &str, from: &Sources, job: &Job, out: &mut dyn Out) -> Result<()> {
         ensure!(game == GAME.id, "no game {game}");

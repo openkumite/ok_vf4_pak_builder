@@ -2,6 +2,8 @@
 
 Makes Virtua Fighter 4 Evolution's game pak for [OpenKumite](https://github.com/openkumite/openkumite) from your own disc.
 
+[Download `vf4.builder`](https://github.com/openkumite/ok_vf4_pak_builder/releases/latest) and add it in OpenKumite (GAME DATA, GAME PAKS, ADD A PAK OR BUILDER), then choose your disc. Or make the pak from source:
+
 ```sh
 cargo run --release -- vf4 vf4.pak --vf4 "/path/to/Virtua Fighter 4 Evolution.cue"
 ```

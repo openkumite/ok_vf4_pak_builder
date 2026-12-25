@@ -14,6 +14,7 @@ use std::sync::Arc;
 mod cloth;
 mod destruction;
 mod dural;
+mod great_wall;
 mod lighting;
 mod reflections;
 mod snow;
@@ -171,6 +172,7 @@ pub struct Scene {
     lighting: Option<lighting::Lighting>,
     water: Option<reflections::WaterSurface>,
     tunnel: Option<dural::Tunnel>,
+    great_wall: Option<great_wall::GreatWall>,
     snow: Option<snow::Snow>,
     search_lights: Option<vf4::lighting::SearchLights>,
     pub camera: Camera,
@@ -408,6 +410,7 @@ pub struct Arena {
     lighting: Option<lighting::Lighting>,
     water: Option<reflections::WaterSurface>,
     tunnel: Option<dural::Tunnel>,
+    great_wall: Option<great_wall::GreatWall>,
     snow: Option<snow::Snow>,
     camera: Camera,
     shadow_vec: Vec3,
@@ -463,9 +466,14 @@ impl Arena {
             .filter(|p| {
                 !p.indices.is_empty()
                     && p.display.is_none_or(|g| {
-                        (preview_grid && g == 1) || display_groups.map_or_else(|| vf4::stage_draws(stage_code, g), |groups| groups.iter().any(|value| value.as_u64() == Some(u64::from(g))))
+                        // (BAN's group 2, the sky and hills its puddles show, comes before disp_stage's table: 0x2915cc)
+                        (preview_grid && g == 1)
+                            || (stage_code == "BAN" && g == 2)
+                            || display_groups.map_or_else(|| vf4::stage_draws(stage_code, g), |groups| groups.iter().any(|value| value.as_u64() == Some(u64::from(g))))
                     })
             })
+            // (a pack from before the sliding mist has a placeholder picture in its place)
+            .filter(|p| stage_code != "BAN" || !record["animation"].is_null() || !p.material.is_some_and(|m| m < 8))
             // NYC group 2 is the Free Training overlay (disp_stage 0x2917b0).
             .filter(|p| stage_code != "NYC" || p.display != Some(2) || training)
             // El3D_mirmap_calc_mat maps planar glass from its live scene.
@@ -526,6 +534,7 @@ impl Arena {
             })
             .collect();
         let tunnel = dural::Tunnel::load(r, root, stage_code)?;
+        let great_wall = great_wall::GreatWall::load(r, root, stage_code, floor, training)?;
         let snow = snow::Snow::load(r, root, stage_code, floor)?;
         let reflection = reflections::receivers(r, stage_code, &stage_parts, floor);
         let water = reflections::WaterSurface::load(r, root, stage_code, floor)?;
@@ -557,12 +566,15 @@ impl Arena {
             .find(|s| s["name"].as_str().and_then(|n| n.split(' ').next()) == Some(stage_code))
             .and_then(|s| s["shadow_vec"].as_array().map(|v| Vec3::from_slice(&v.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).chain([0.0; 3]).take(3).collect::<Vec<_>>())))
             .unwrap_or(Vec3::new(1.0, -1.0, 0.2));
-        Ok(Self { stage, fences, stage_animations, lighting, water, tunnel, snow, camera, shadow_vec })
+        Ok(Self { stage, fences, stage_animations, lighting, water, tunnel, great_wall, snow, camera, shadow_vec })
     }
 
     pub fn step(&mut self, setup: &Setup, fight: &Fight, hp: [i32; 2], phase: vf4::fight::Phase) {
         if let Some(snow) = &mut self.snow {
             snow.advance();
+        }
+        if let Some(wall) = &mut self.great_wall {
+            wall.step();
         }
         if let Some(tunnel) = &mut self.tunnel {
             tunnel.step(hp, phase);
@@ -588,6 +600,9 @@ impl Arena {
     pub fn preview_step(&mut self) {
         if let Some(snow) = &mut self.snow {
             snow.advance();
+        }
+        if let Some(wall) = &mut self.great_wall {
+            wall.step();
         }
         if let Some(tunnel) = &mut self.tunnel {
             tunnel.step([vf4::fight::MAX_HP; 2], vf4::fight::Phase::Ready);
@@ -640,8 +655,14 @@ impl Arena {
         if let Some(snow) = &mut self.snow {
             snow.update(r, eye);
         }
-        self.stage
+        if let Some(wall) = &mut self.great_wall {
+            wall.update(r, eye, pair[0].midpoint(pair[1]));
+        }
+        self.great_wall
             .iter()
+            .flat_map(great_wall::GreatWall::under_floor)
+            .chain(&self.stage)
+            .chain(self.great_wall.iter().flat_map(great_wall::GreatWall::meshes))
             .chain(self.snow.iter().flat_map(snow::Snow::meshes))
             .chain(self.tunnel.iter_mut().flat_map(|tunnel| tunnel.meshes(r)))
             .chain(self.lighting.iter().flat_map(|l| l.meshes()))
@@ -756,7 +777,7 @@ impl Scene {
         let FightData { setup, models: [a, b], stage, stage_code, command_demo, command_mode } = data;
         let bodies = [a.upload(r, &setup.fighters[0]), b.upload(r, &setup.fighters[1])];
         let training = command_mode || args.iter().any(|a| a == "--training");
-        let Arena { stage, fences, stage_animations, lighting, water, tunnel, snow, camera, shadow_vec } = Arena::upload(r, root, &stage_code, Some(&setup), training, stage)?;
+        let Arena { stage, fences, stage_animations, lighting, water, tunnel, great_wall, snow, camera, shadow_vec } = Arena::upload(r, root, &stage_code, Some(&setup), training, stage)?;
         let mut fight = if training { Fight::training(&setup) } else { Fight::new(&setup) };
         if let Some(seconds) = arg(args, "--round-time") {
             fight.set_round_seconds(seconds.parse()?)?;
@@ -841,6 +862,7 @@ impl Scene {
             lighting,
             water,
             tunnel,
+            great_wall,
             snow,
             camera,
             vf4cam: None,
@@ -872,6 +894,9 @@ impl Scene {
         }
         if let Some(snow) = &mut self.snow {
             snow.advance();
+        }
+        if let Some(wall) = &mut self.great_wall {
+            wall.step();
         }
         if let Some(tunnel) = &mut self.tunnel {
             tunnel.step(self.fight.f.each_ref().map(|f| f.hp), self.fight.phase);
@@ -915,6 +940,9 @@ impl Scene {
         let (phase, pt) = (self.fight.phase, self.fight.pt);
         let before = [0, 1].map(|i| (self.fight.f[i].mot.name.clone(), self.fight.f[i].mot.f));
         self.fight.step(&self.setup, pads);
+        if let Some(wall) = &mut self.great_wall {
+            wall.touch(&self.setup, &self.fight);
+        }
         for i in 0..2 {
             self.bodies[i].step_cloth(&self.setup, &self.fight, i, None);
             let f = &self.fight.f[i];
@@ -1247,9 +1275,15 @@ impl Scene {
         if let Some(snow) = &mut self.snow {
             snow.update(r, self.camera.eye);
         }
+        if let Some(wall) = &mut self.great_wall {
+            wall.update(r, self.camera.eye, self.camera.target);
+        }
         let stage: Vec<&StaticMesh> = self
-            .stage
+            .great_wall
             .iter()
+            .flat_map(great_wall::GreatWall::under_floor)
+            .chain(&self.stage)
+            .chain(self.great_wall.iter().flat_map(great_wall::GreatWall::meshes))
             .chain(self.snow.iter().flat_map(snow::Snow::meshes))
             .chain(self.tunnel.iter_mut().flat_map(|tunnel| tunnel.meshes(r)))
             .chain(self.lighting.iter().flat_map(|l| l.meshes()))
@@ -1289,32 +1323,21 @@ fn rob_light(v: &serde_json::Value, code: &str) -> Option<crate::gpu::StageLight
     stage_light(v, code, "ROB_LIGHT")
 }
 
+/// Scenery with painted vertex colours keeps them: STAGE_LIGHT is only for the rest (the Great Wall's block is a green
+/// ambient the original never shows; PCSX2 states of CAS, NOH, ROM and SUI).
 fn lit_stage_color(mut color: [f32; 4], normal: Vec3, part: &ok_pak_assets::vf4::Part, light: Option<&crate::gpu::StageLight>) -> [f32; 4] {
-    if !part.has_normals || part.display_flags & 0x200_0000 != 0 {
+    if !part.has_normals || part.has_colors || part.display_flags & 0x200_0000 != 0 {
         return color;
     }
     if let Some(light) = light {
         let n = normal.normalize_or_zero();
         let diffuse = light.key * n.dot(light.toward).max(0.0) + light.more.map_or(Vec3::ZERO, |lights| lights.into_iter().map(|(color, toward)| color * n.dot(toward).max(0.0)).sum());
-        // El3D_dc_vmac_apply_normal_light (0x3ac3e0) multiplies the
-        // original vertex RGB by min(ambient + diffuse/2, 1), ignoring
-        // material. The material-light path instead emits 255-scaled RGB.
-        // PCSX2 CAS color matrix 0x924220: .7/.7/.7, .3/.45/.6,
-        // ambient 0/.05/.05. StageLight stores twice those values.
-        let intensity = stage_intensity(light.ambient, diffuse, part.ambient, part.has_colors);
+        let intensity = (light.ambient * part.ambient + diffuse).clamp(Vec3::ZERO, Vec3::splat(255.0 / 128.0));
         for k in 0..3 {
             color[k] *= intensity[k];
         }
     }
     color
-}
-
-fn stage_intensity(ambient: Vec3, diffuse: Vec3, material_ambient: f32, vertex_colors: bool) -> Vec3 {
-    if vertex_colors {
-        ((ambient + diffuse) * 0.5).clamp(Vec3::ZERO, Vec3::ONE)
-    } else {
-        (ambient * material_ambient + diffuse).clamp(Vec3::ZERO, Vec3::splat(255.0 / 128.0))
-    }
 }
 
 fn stage_light(v: &serde_json::Value, code: &str, kind: &str) -> Option<crate::gpu::StageLight> {
@@ -1463,16 +1486,32 @@ mod tests {
     }
 
     #[test]
-    fn stage_vertex_color_uses_original_normal_light_scale() {
+    fn stage_light_leaves_painted_scenery_alone() {
         use glam::Vec3;
-        // CAS STAGE_LIGHT, facing each of its opposite infinite lights.
-        // Original color matrix captured at 0x924220 in PCSX2 state 7.
-        let ambient = Vec3::new(0.0, 0.1, 0.1);
-        assert!((super::stage_intensity(ambient, Vec3::splat(1.4), 0.2, true) - Vec3::new(0.7, 0.75, 0.75)).length() < 1e-6);
-        assert!((super::stage_intensity(ambient, Vec3::new(0.6, 0.9, 1.2), 0.2, true) - Vec3::new(0.3, 0.5, 0.65)).length() < 1e-6);
-        assert_eq!(super::stage_intensity(Vec3::ONE, Vec3::splat(4.0), 0.2, true), Vec3::ONE);
-        // The material path has a separate RGB range and ambient coefficient.
-        assert!((super::stage_intensity(ambient, Vec3::splat(1.4), 0.2, false) - Vec3::new(1.4, 1.42, 1.42)).length() < 1e-6);
+        let part = |has_colors| ok_pak_assets::vf4::Part {
+            material: None,
+            name: String::new(),
+            texture: None,
+            tiled: true,
+            tiled_v: true,
+            color: [1.0; 4],
+            ambient: 0.2,
+            mapping_flags: 0,
+            specular: [0.0; 3],
+            has_normals: true,
+            has_colors,
+            blend: super::Blend::Opaque,
+            vertices: Vec::new(),
+            colors: Vec::new(),
+            indices: Vec::new(),
+            group: None,
+            display: None,
+            display_flags: 0,
+        };
+        let light = crate::gpu::StageLight { ambient: Vec3::new(0.0, 0.1, 0.1), key: Vec3::splat(1.4), toward: Vec3::Y, material: Vec3::ONE, fill: Vec3::ZERO, pulse: None, more: None };
+        assert_eq!(super::lit_stage_color([0.5; 4], Vec3::Y, &part(true), Some(&light)), [0.5; 4]);
+        let lit = super::lit_stage_color([1.0; 4], Vec3::Y, &part(false), Some(&light));
+        assert!((Vec3::from_slice(&lit[..3]) - Vec3::new(1.4, 1.42, 1.42)).length() < 1e-6 && lit[3] == 1.0);
     }
 
     /// TRA1's ROB_LIGHT as ok_vf4_converter writes stage_light.def: the ambient doubled, the first light's colour and

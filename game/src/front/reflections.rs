@@ -4,11 +4,7 @@ use super::*;
 pub(super) fn receivers(r: &Renderer, code: &str, parts: &[&ok_pak_assets::vf4::Part], floor: f32) -> Option<StaticMesh> {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
-    for part in parts.iter().filter(|p| match code {
-        "BAN" | "BAN_OLD" => p.display == Some(3),
-        "VIP" => p.name.starts_with("ring_surface"),
-        _ => false,
-    }) {
+    for part in parts.iter().filter(|p| code == "VIP" && p.name.starts_with("ring_surface")) {
         for tri in part.indices.as_chunks::<3>().0 {
             let corners: Vec<_> = tri.iter().map(|&i| &part.vertices[i as usize]).collect();
             // Keep the authored surface; side walls must not become mirrors.

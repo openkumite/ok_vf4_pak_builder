@@ -2959,7 +2959,7 @@ fn every_reversal_is_the_ps2s() {
         let hs = s.fighters[1].moves.get(&attack).and_then(|m| m.hit_start).unwrap_or(10);
         // the command: its direction from the label (1P on the left: 4 is left), then P+K
         let cmd = label.split("_KA_").nth(1).and_then(|c| c.chars().next()).unwrap();
-        let d = Buttons { left: matches!(cmd, '1' | '4'), right: matches!(cmd, '3' | '6'), down: matches!(cmd, '1' | '2' | '3'), ..Buttons::default() };
+        let d = Buttons { left: matches!(cmd, '1' | '4'), right: matches!(cmd, '3' | '6'), down: matches!(cmd, '1'..='3'), ..Buttons::default() };
         let pk = Buttons { p: true, k: true, ..d };
         let mut f = Fight::new(&s);
         f.place(&s, 0.9);

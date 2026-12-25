@@ -96,7 +96,7 @@ fn cpu_fights_on_the_arena_stay_inside_its_walls() {
     let (mut far, mut rounds) = (0f32, 0);
     for _ in 0..20000 {
         let pads = [0, 1].map(|i| {
-            let p = cpus[i].pad(&vf4::cpu::Cpu::seen(&s, &f, i));
+            let p = cpus[i].pad(&f.seen(&s, i));
             let (fw, bk, right) = (p & vf4::cpu::FWD != 0, p & 0x20 != 0, f.toward_right(i));
             Buttons { left: if right { bk } else { fw }, right: if right { fw } else { bk }, up: p & 0x80 != 0, down: p & 0x40 != 0, g: p & vf4::cpu::G != 0, p: p & 2 != 0, k: p & 4 != 0 }
         });

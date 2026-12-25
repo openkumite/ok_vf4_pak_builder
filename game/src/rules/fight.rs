@@ -10,6 +10,7 @@ mod alignment;
 mod crossover;
 mod gaze;
 mod recovery;
+mod seen;
 
 use super::ctrl::{self, Request, Script, Vm};
 use super::data::{Common, Fighter as Data, Motion, Move};
@@ -250,7 +251,11 @@ pub struct Fighter {
     pub rotation_counter: i8,
     /// F+0x114 result bits needed by conditional drink-loss events.
     attack_result: u32,
+    /// F+0x11d: how its last hit landed (1 plain, 3 and 18 counters, 6 in the air, 8 a K.O., 10 guarded)
+    hit_kind: i32,
     contact_age: u16,
+    /// the motion of the frame before (F+0x570 -> +4)
+    last_motion: u32,
     pub state: State,
     pub pad: u32,
     pub crouch: bool,
@@ -762,6 +767,8 @@ impl Fighter {
             drinks: 0,
             rotation_counter: 0,
             attack_result: 0,
+            hit_kind: 0,
+            last_motion: 0,
             contact_age: 0,
             state: State::Stand,
             pad: 0,
@@ -1404,7 +1411,8 @@ impl Fight {
             let place = Mat4::from_translation(f.pos + Vec3::Y * f.collision_y) * Mat4::from_rotation_y(f.yaw) * Mat4::from_translation(Vec3::new(-root[0], -lift, -root[2]));
             (place * shown.0[3], (place * shown.0[5]).w_axis.truncate())
         });
-        for f in &mut self.f {
+        for (i, f) in self.f.iter_mut().enumerate() {
+            f.last_motion = s.info(i, &f.mot.name).map_or(0, |m| m.id);
             f.collision_y = 0.0;
             f.motion_started = false;
             f.contact_age = f.contact_age.saturating_add(1);
@@ -3021,6 +3029,11 @@ impl Fight {
         if protected_throw || victim_flags_a & 8 != 0 || matches!(d.state, State::Escape | State::Ko) || d.out {
             return false;
         }
+        // rcc_attack_nage_check 0x1f8e30: no grab while the last hit, guard or rise protects from throws, but on a
+        // stagger that allows one
+        if (8..=10).contains(&lvl) && self.hs > 0 && victim_flags_a & 0x8000 == 0 {
+            return false;
+        }
         if matches!(lvl, 8 | 9) && s.common.throws.is_some() {
             return self.standing_throw_request(s, i, lvl).is_some();
         }
@@ -3280,6 +3293,13 @@ impl Fight {
             dmg = (dmg as f32 * 0.8) as i32;
         }
         let ko = !self.training && self.f[v].hp <= dmg;
+        self.f[a].hit_kind = match (ko, counter, airborne) {
+            (true, ..) => 8,
+            (_, 2, false) => 3,
+            (_, 1, _) => 18,
+            (.., true) => 6,
+            _ => 1,
+        };
         // down (`rcc_attack_hit_sub` 0x1f9aa0, efc_type = type 3 @0xc): none when the flag staggers this counter
         // (0x4000_0000 full, 0x10_0000 minor), else 0x400, 0x1000 on a full counter, 0x800, or 30 damage without 0x8000
         // (PCSX2: Lau's, Shun's and Pai's K, 0x601 / 0x416, knock the standing dummy down; Jacky's, 0x8201, do not).
@@ -3357,7 +3377,7 @@ impl Fight {
         self.play(s, v, &name, false, End::Fall, Some(if down { State::Falling } else { State::Hitstun }));
         // (rcc_set_down sets the lock too: set_dc_HIT's)
         self.f[v].stun = stun;
-        // hitstop counter (no freeze: it only gates throws, escapes and the CPU) (0x147160)
+        // nagerenai_timer, frames without throws (`set_nagerenai_timer` 0x1f64e0)
         self.hs = self.hs.max((stun + 3).min(34));
         // the reaction starts facing the attacker (+0x2a4)
         if !airborne {
@@ -3629,6 +3649,7 @@ impl Fight {
         }
         let stun = self.guard_lock(a, info, lvl, dmg);
         self.f[a].attack_result = 0x20;
+        self.f[a].hit_kind = 10;
         self.f[a].contact_age = 0;
         self.f[a].vm.attack_connected(true, false);
         self.contacts.push(vf4::sound::Contact { actor: a, motion: self.f[a].mot.name.clone(), kind: vf4::sound::ContactKind::Guard { crouch } });
@@ -3896,6 +3917,8 @@ impl Fight {
         match rise.iter().find(|n| s.motion(i, n).is_some()) {
             Some(n) => {
                 self.play(s, i, n, false, End::Stance, Some(State::Rising));
+                // (act_rc_rise 0x207fc8)
+                self.hs = self.hs.max(s.info(i, n).and_then(|m| m.recovery_end).unwrap_or(0));
             }
             None => self.stance(s, i),
         }

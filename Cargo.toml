@@ -10,8 +10,8 @@ publish = false
 
 [workspace.dependencies]
 anyhow = "1"
-ok_pak_common = { path = "../ok_pak_common" }
-ok_vf4_converter = { path = "../ok_vf4_converter", default-features = false }
+ok_pak_common = { git = "https://github.com/openkumite/ok_pak_common", branch = "main" }
+ok_vf4_converter = { git = "https://github.com/openkumite/ok_vf4_converter", branch = "main", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

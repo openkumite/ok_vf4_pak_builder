@@ -74,7 +74,7 @@ impl Fight {
             phase: if matches!(f.state, State::Down | State::Rising) { 9 } else { 0 },
             height: hips.y,
             screen_x: hips.dot(self.screen_right()),
-            tech: 0,
+            tech: self.tech_bits(s, i).into(),
             edge: [rays[1], rays[2], rays[3]],
             advantage: 0,
             back: !(-0x4800..=0x4800).contains(&i32::from(angle16(toward - facing))),

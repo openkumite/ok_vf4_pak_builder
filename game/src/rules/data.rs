@@ -291,6 +291,8 @@ pub struct Move {
     /// Setup 10 also delays a hit-dependent replacement until this frame.
     pub hit_links: Vec<(u32, i32, u32)>,
     pub air: Option<Air>,
+    /// smd_ukemi (setup 12): how near the landing the tech roll opens, and its last frame
+    pub tech: Option<[i32; 2]>,
     pub jump: Option<Jump>,
     pub targets: Vec<Target>,
     pub windows: Option<Windows>,
@@ -339,6 +341,11 @@ impl Move {
         let flags = self.flags_at(frame);
         let lying = flags & 0xc00 != 0;
         flags & 0x44000 != 0x44000 && (self.state_flags_b & 0x40 != 0 || (lying && self.flags_a_at(frame) & 0x40_0000 == 0))
+    }
+
+    /// F+0x2e0: the frame a motion lands on, by its airborne data, its throw or its length.
+    pub fn land_frame(&self, len: i32) -> i32 {
+        self.air.map(|a| a.land_frame).or(self.throw_damage_frame).unwrap_or(len)
     }
 
     /// Motion flags modified by the authored set/clear timeline events.
@@ -491,6 +498,7 @@ fn load_moves(root: &Path, bank: &str, moves: &mut HashMap<String, Move>, names:
                     rec.throw = Some((s["victim_motion"]["id"].as_u64().unwrap_or(0) as u32, int(s, "damage")));
                     rec.exit_turn = Some(int(s, "u16_4") as u16 as i16);
                 }
+                Some(12) => rec.tech = Some(["u16_0", "u16_2"].map(|k| i32::from(int(s, k) as u16 as i16))),
                 Some(7) => {
                     rec.throw_damage_frame = Some(int(s, "u16_0") as u16 as i16 as i32);
                     rec.exit_turn = Some(int(s, "x16_2") as u16 as i16);

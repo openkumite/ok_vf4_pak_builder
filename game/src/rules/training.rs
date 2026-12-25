@@ -660,6 +660,13 @@ impl Training {
             self.sequence_at = 0;
             return self.dummy(setup, fight);
         }
+        // entRiseMode 0x2d6e50 with the menu's first choices: a tap of G (CM_N_G) every fifth frame of the lock, then at once
+        if me.state == State::Down && (me.stun <= 0 || fight.frame.is_multiple_of(5)) {
+            self.sequence = vec![(0, 1), (1, 1)];
+            self.sequence_at = 0;
+            self.sequence_left = 0;
+            return self.dummy(setup, fight);
+        }
         let crouch = self.state == 1;
         let mut pad = Buttons { down: crouch, ..Buttons::default() };
         if self.state >= 2 {

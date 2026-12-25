@@ -2491,7 +2491,9 @@ fn a_throw_follows_pcsx2() {
     let mut off = Vec::new();
     let mut voice_cuts = 0;
     for (t, pad) in script.iter().enumerate() {
-        f.step(&s, [*pad, n]);
+        // (the Training dummy taps G every fifth frame while it lies: entRiseMode 0x2d6e50)
+        let dummy = Buttons { g: f.f[1].state == State::Down && t % 5 == 1, ..n };
+        f.step(&s, [*pad, dummy]);
         for contact in f.contacts.iter().filter(|c| c.kind == vf4::sound::ContactKind::Caught) {
             assert_eq!(contact.actor, 1, "the grab interrupts the receiver's voice");
             assert_eq!(f.f[1].mot.name, "AKI_ASIBR_VF2_YA");
@@ -3654,4 +3656,60 @@ fn tech_rolls_follow_the_landing() {
         // (seen after the step that begins on the recovery's frame)
         assert_eq!(free, expected.map(|(_, frame)| frame + 1));
     }
+}
+
+/// The rises of `rct_sub_rise` and `act_rc_rise`: a press picks one and shortens the lock, none waits 40 frames after it.
+#[test]
+fn a_press_chooses_how_to_get_up() {
+    let Some(s) = setup(["AKI", "LAU"], "ARE") else { return };
+    let (n, g, k) = (Buttons::default(), Buttons { g: true, ..Default::default() }, Buttons { k: true, ..Default::default() });
+    // (LAU is on the right, facing left: away is right, down is its left)
+    let cases = [
+        (n, n, "VFX_DT_SONOBA"),
+        (Buttons { p: true, ..n }, n, "VFX_DT_SONOBA"),
+        (Buttons { left: true, ..g }, n, "VFX_DT_SONOBA"),
+        (Buttons { right: true, ..g }, n, "VFX_DT_AOMUKE_RISEB"),
+        (Buttons { up: true, ..g }, n, "VFX_DT_AOMUKE_RISER"),
+        (Buttons { down: true, ..g }, n, "VFX_DT_AOMUKE_RISEL"),
+        (k, n, "RISE_KI_02"),
+        (Buttons { down: true, ..k }, n, "RISE_KI_00"),
+        // a kick during the rise in place
+        (Buttons { p: true, ..n }, k, "RISE_KI_02_VF3"),
+        (Buttons { p: true, ..n }, Buttons { down: true, ..k }, "RISE_KI_00_VF3"),
+    ];
+    let mut waited = Vec::new();
+    for (press, later, expected) in cases {
+        let mut f = Fight::new(&s);
+        for _ in 0..200 {
+            f.step(&s, [n; 2]);
+        }
+        let (mut lying, mut lock, mut rising, mut seen, mut free) = (0, 0, 0, Vec::new(), false);
+        for t in 0..320 {
+            let kick = Buttons { right: t < 25, k: t == 26, ..n };
+            let pad = match (lying, rising) {
+                (3..=4, 0) => press,
+                (_, 5..=6) => later,
+                _ => n,
+            };
+            f.step(&s, [kick, pad]);
+            let v = &f.f[1];
+            if v.state == State::Down {
+                if lying == 0 {
+                    lock = v.stun;
+                }
+                lying += 1;
+            } else if lying > 0 && !free {
+                rising += 1;
+                free = v.state.free();
+                if seen.last() != Some(&v.mot.name) && !free {
+                    seen.push(v.mot.name.clone());
+                }
+            }
+        }
+        assert_eq!(seen.last().map(String::as_str), Some(expected), "{press:?} then {later:?}: {seen:?}");
+        assert!(free, "{expected} ends standing");
+        waited.push(lying - lock);
+    }
+    assert_eq!(waited[0], 40, "nothing pressed");
+    assert!(waited[1..].iter().all(|&w| w <= 1), "a press gets up as the lock ends: {waited:?}");
 }

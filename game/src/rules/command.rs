@@ -808,9 +808,6 @@ impl Training {
             self.seen_revision = fight.f[0].move_memory.revision;
             self.clear_memory = false;
         }
-        if self.current().u20 as u16 & 0x1fff == 0 {
-            fight.hold_training_down(1);
-        }
         // Reset precedes both robots' training controllers.
         if resetting && self.page == Page::Demo {
             // Fixed posture modes already hold their input during reset;

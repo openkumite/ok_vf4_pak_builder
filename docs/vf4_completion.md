@@ -128,7 +128,7 @@ acceptance checklist by themselves.
 | Converter | Roster/stages, gameplay tables, UI/font/window assets, faces, voices and authored camera data | Remaining mode behavior data, exhaustive export/runtime coverage |
 | Combat | Native command recognition, attacks/defense, throws/reversals/escapes, ring-out and breakable-fence cases, crossover integration; development stance tables and Shun drinks | Exhaustive roster and situational coverage, remaining stance/resource interactions, recovery/environment edge cases |
 | Versus | Two-player selection, results/rematch/reselection, saved win/loss profiles | Rank progression and full original post-match presentation |
-| Arcade | Four-course progression, rank parameters, clock, Continue/Game Over | Full original CPU behavior, ending, records and presentation |
+| Arcade | Four-course progression, rank parameters, clock, Continue/Game Over | Ending, records and presentation |
 | Free Training | CPU reactions, jump, speed, rings, position save/restore, guard counterattacks, input displays A/B/C, five input recordings and weighted playback | Action File save/load, original interruption/timing comparison, remaining displays/details and special states |
 | Command Training | New development branch: move-history recognition, exercise list, manual completion, scripted demos, repeat practice, saved clear markers/best times and input displays A/B/C | Advice, complete original UI/effects, timing/result presentation and full roster acceptance |
 | Trial / Guide | Converted text and partial data inventory | Tutorial, tactics, challenge, mission and guide runtime flows |
@@ -1095,8 +1095,8 @@ as skipped coverage, not as evidence that a feature works.
 - [ ] Combat rules: all fighters, Shun drink-dependent rules, stances, throws,
   reversals, evades, stagger recovery, ukemi, rising, juggles, wall/fence and
   corner interactions. Record frame, damage, position, and recovery differences.
-- [ ] CPU: original mode selection, difficulty/rank parameters, Arcade scaling,
-  defensive responses, and Quest NPC characteristics.
+- [ ] CPU: the original's decisions are ported and checked against recorded fights; missing are its memory of the player's strings, tech rolls,
+  and Quest NPC characteristics.
 - [ ] Round/match flow: intro, calls, clock, KO/time-up/draw, replay, win poses,
   camera, retry/continue, and transitions.
 - [ ] Front end: original title/attract sequence, menu tree, character/costume

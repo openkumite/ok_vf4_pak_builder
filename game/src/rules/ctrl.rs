@@ -422,6 +422,11 @@ fn s16(v: u32) -> i32 {
 }
 
 impl Vm {
+    /// G, P or K went down this frame.
+    pub fn pressed(&self) -> bool {
+        self.ring[self.head].newp & 7 != 0
+    }
+
     pub fn throw_started(&mut self) {
         if let Some(next) = self.throw_follow.take() {
             self.follow = Some(next);
@@ -618,7 +623,10 @@ impl Vm {
             return self.commands(s, e, me, opp, true);
         }
         if locked && me.flags_a & 3 == 0 {
-            (self.follow, self.resume_at, self.stored) = (None, 0, 0);
+            if self.combine(e, self.newest()).0 == 1 {
+                self.guard_pressed(me);
+            }
+            (self.follow, self.resume_at) = (None, 0);
             self.follow_pending = 0;
             self.jump_pending = None;
             self.jump_follow = None;
@@ -702,7 +710,7 @@ impl Vm {
         // test current input and their 12-frame raw-input lookback.
         // An expired follow-up does not suppress recovery buffering:
         // commands() clears it when the motion becomes actionable.
-        if !busy && was_busy && self.buffered > 1 && self.resume_at == 0 {
+        if !busy && was_busy && self.buffered > 1 && self.resume_at == 0 && e.raw & 7 != 1 {
             self.stored = 0;
             for age in (0..self.buffered).rev() {
                 let at = (self.newest() + RING - age) % RING;
@@ -721,6 +729,37 @@ impl Vm {
             return None;
         }
         self.commands(s, e, me, opp, busy)
+    }
+
+    /// `rc_sw_withhold` 0x1f50a0: the sample's button trigger, and whether it is a tap of G let go at once.
+    fn combine(&mut self, e: Entry, at: usize) -> (u32, bool) {
+        // press combining: a press is withheld one frame and merged with the next frame's presses
+        let mut b = e.newp & 0xf;
+        let mut one_frame_release = false;
+        self.span = at;
+        if self.stored != 0 {
+            // rc_sw_withhold 0x1f51c4: releasing G on the second sample
+            // distinguishes K+G,G-release from an ordinary combined press.
+            // A one-frame G tap has the same special-input flag.
+            one_frame_release = matches!((self.stored, e.raw & 0xf), (5, 4) | (1, 0));
+            b |= self.stored;
+            self.stored = 0;
+            self.span = self.stored_at;
+        } else if b != 0 && b != 7 && b != 0xf {
+            self.stored = b;
+            self.stored_at = at;
+            b = 0;
+        }
+        (b, one_frame_release)
+    }
+
+    /// `rct_guard_ctrl` 0x1f40b0, on G alone even in a busy motion: what was pressed before it is spent, so letting go
+    /// of crouch guard later is no evade.
+    fn guard_pressed(&mut self, me: &View) {
+        if !me.down && me.flags_a & 1 == 0 {
+            self.guard_floor = Some(self.span);
+            self.buffered = 0;
+        }
     }
 
     fn commands(&mut self, s: &Script, e: Entry, me: &View, opp: &View, busy: bool) -> Option<u32> {
@@ -742,22 +781,9 @@ impl Vm {
             return self.run(s, at, 0, me, opp);
         }
         let at = self.read_at.unwrap_or_else(|| self.newest());
-        // press combining: a press is withheld one frame and merged with the next frame's presses
-        let mut b = e.newp & 0xf;
-        let mut one_frame_release = false;
-        self.span = at;
-        if self.stored != 0 {
-            // rc_sw_withhold 0x1f51c4: releasing G on the second sample
-            // distinguishes K+G,G-release from an ordinary combined press.
-            // A one-frame G tap has the same special-input flag.
-            one_frame_release = matches!((self.stored, e.raw & 0xf), (5, 4) | (1, 0));
-            b |= self.stored;
-            self.stored = 0;
-            self.span = self.stored_at;
-        } else if b != 0 && b != 7 && b != 0xf {
-            self.stored = b;
-            self.stored_at = at;
-            b = 0;
+        let (b, one_frame_release) = self.combine(e, at);
+        if busy && b == 1 && self.read_at.is_none() {
+            self.guard_pressed(me);
         }
         // rct_select_mhsub reads the current combined trigger (0x730c98),
         // unlike raw historical samples. A direction may start a roll on
@@ -801,6 +827,10 @@ impl Vm {
             if request.is_some() || self.resume_at != 0 {
                 return request;
             }
+        }
+        // (rct_guard_check 0x1f3cb0: a held G alone reads no direction or release)
+        if !busy && e.raw & 7 == 1 && self.read_at.is_none() && b & 6 == 0 {
+            return None;
         }
         // triggers on the newest frame: releases, button presses, direction change (0x19a0d8)
         if e.events & 0xa2aa != 0 {
@@ -1576,6 +1606,36 @@ mod tests {
             }
             vm.frame(&script, 0x40, &me, &opponent, false, false);
             assert_eq!(vm.frame(&script, 0, &me, &opponent, false, false), Some(123));
+        }
+    }
+
+    /// Down and guard held in a busy motion and let go before its end: no evade follows (the original's CPU, locked
+    /// 18 frames, held them for frames 1-7 and stood in its guard pose after).
+    #[test]
+    fn guard_held_while_busy_spends_the_direction() {
+        let script = Script::new(&serde_json::json!({"sections":[{"entries":[0],"code":[
+            {"off":0,"op":41,"args":[0x8000000,{"target":16}]},
+            {"off":12,"op":0},
+            {"off":16,"op":65,"imm":[9,8,0],"args":[{"target":28}]},
+            {"off":24,"op":0},
+            {"off":28,"op":13,"imm":[8,0,0]},
+            {"off":32,"op":4,"imm":[0,64,0]},
+            {"off":36,"op":4},
+            {"off":40,"op":2,"args":[123]}
+        ]}]}));
+        let (me, opponent) = (View::default(), View::default());
+        for (busy, locked) in [(true, false), (true, true)] {
+            for guard in [false, true] {
+                let mut vm = Vm::default();
+                vm.frame(&script, 0, &me, &opponent, busy, locked);
+                for _ in 0..5 {
+                    vm.frame(&script, 0x40 | u32::from(guard), &me, &opponent, busy, locked);
+                }
+                for _ in 0..3 {
+                    assert_eq!(vm.frame(&script, 0, &me, &opponent, busy, locked), None);
+                }
+                assert_eq!(vm.frame(&script, 0, &me, &opponent, false, false), (!guard).then_some(123), "guard {guard}, locked {locked}");
+            }
         }
     }
 

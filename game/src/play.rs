@@ -181,7 +181,7 @@ impl Play {
         let b = a.bout().context("Arcade has no next fight")?;
         let time = arg(&self.args, "--round-time").unwrap_or_else(|| "30".into());
         let mut args: Vec<String> = ["--cpu", "--round-time", &time, "--player", &a.player, "--opponent", &b.opponent, "--stage", &b.stage].map(String::from).into();
-        args.extend(["--cpu-rank".into(), b.rank.to_string(), "--cpu-chapter".into(), a.chapter().to_string()]);
+        args.extend(["--cpu-rank".into(), b.rank.to_string(), "--cpu-chapter".into(), a.chapter().to_string(), "--cpu-level".into(), a.difficulty.to_string()]);
         if a.slow_dural_music() {
             args.push("--slow-dural".into());
         }

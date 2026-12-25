@@ -3578,3 +3578,36 @@ fn command_reset_initializes_original_anchor_pose_before_demo_input() {
         }
     }
 }
+
+/// Two CPUs with the original's rules play a fight out: they strike, guard, throw and knock each other out.
+#[test]
+fn cpus_fight_each_other() {
+    let Some(s) = setup(["AKI", "LAU"], "ARE") else { return };
+    let root = std::env::var_os("OK_VF4_ASSETS").unwrap();
+    let ai = serde_json::from_slice(&std::fs::read(std::path::Path::new(&root).join("gameplay/cpu_ai.json")).unwrap()).unwrap();
+    let mut fight = Fight::new(&s);
+    let mut cpus = [0, 1].map(|i| {
+        let mut cpu = vf4::cpu::Cpu::new(&ai, s.fighters[i].char_id, 7 + i as u32).unwrap();
+        cpu.set_rank(30, 4, 2).unwrap();
+        cpu
+    });
+    let (mut guards, mut throws) = (0, 0);
+    for _ in 0..6000 {
+        let was = fight.f.each_ref().map(|f| f.state);
+        let pads = [0, 1].map(|i| {
+            let p = cpus[i].pad(&fight.seen(&s, i));
+            let (fw, bk, right) = (p & 0x10 != 0, p & 0x20 != 0, fight.toward_right(i));
+            Buttons { left: if right { bk } else { fw }, right: if right { fw } else { bk }, up: p & 0x80 != 0, down: p & 0x40 != 0, g: p & 1 != 0, p: p & 2 != 0, k: p & 4 != 0 }
+        });
+        fight.step(&s, pads);
+        for (f, was) in fight.f.iter().zip(was) {
+            guards += u32::from(f.state == State::Blockstun && was != f.state);
+            throws += u32::from(f.state == State::Thrown && was != f.state);
+        }
+        if fight.f.iter().any(|f| f.wins > 0) {
+            assert!(guards > 0 && throws > 0, "{guards} guards, {throws} throws");
+            return;
+        }
+    }
+    panic!("no round won in 100 seconds");
+}

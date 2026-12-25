@@ -775,7 +775,8 @@ impl Scene {
             let mut cpu = vf4::cpu::Cpu::new(&ai, setup.fighters[1].char_id, 1).context("no CPU table for P2 in cpu_ai.json")?;
             if let Some(rank) = arg(args, "--cpu-rank") {
                 let chapter = arg(args, "--cpu-chapter").map(|v| v.parse::<i32>()).transpose()?.unwrap_or(0);
-                cpu.set_rank(&ai, rank.parse()?, chapter)?;
+                let level = arg(args, "--cpu-level").map(|v| v.parse()).transpose()?.unwrap_or(2);
+                cpu.set_rank(rank.parse()?, chapter, level)?;
             }
             Some(cpu)
         } else {
@@ -897,7 +898,7 @@ impl Scene {
             pads = recorded;
         } else if let Some(cpu) = self.cpu.as_mut().filter(|_| self.training.as_ref().is_none_or(|t| t.state == 3)) {
             use crate::rules::cpu::{FWD, G};
-            let p = cpu.pad(&vf4::cpu::Cpu::seen(&self.setup, &self.fight, 1));
+            let p = cpu.pad(&self.fight.seen(&self.setup, 1));
             let (fw, bk) = (p & FWD != 0, p & 0x20 != 0);
             let right = self.fight.toward_right(1);
             pads[1] = Buttons { left: if right { bk } else { fw }, right: if right { fw } else { bk }, up: p & 0x80 != 0, down: p & 0x40 != 0, g: p & G != 0, p: p & 2 != 0, k: p & 4 != 0 };

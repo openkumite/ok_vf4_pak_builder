@@ -24,6 +24,7 @@ pub struct Arcade {
     bouts: Vec<Bout>,
     pub player: String,
     pub course: usize,
+    pub difficulty: usize,
     chapter: usize,
     state: State,
     /// All completed matches contribute to total_time, including losses.
@@ -52,7 +53,7 @@ impl Arcade {
             ensure!(rank <= 30, "invalid Arcade CPU rank {rank}");
             bouts.push(Bout { opponent: opponent.to_owned(), stage: stage.to_owned(), rank });
         }
-        Ok(Self { bouts, player: player.to_owned(), course, chapter: 0, state: State::Fighting, total_frames: 0, chapter_frames: 0, game_over_frames: 0 })
+        Ok(Self { bouts, player: player.to_owned(), course, difficulty, chapter: 0, state: State::Fighting, total_frames: 0, chapter_frames: 0, game_over_frames: 0 })
     }
 
     pub fn state(&self) -> State {

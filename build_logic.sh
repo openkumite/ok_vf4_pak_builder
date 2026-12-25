@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build the game's logic into logic/ (not in git), which the builder puts in the pak. Needed once before the builder is
-# built, and after a change of the logic.
+# Build the game's logic into logic/ (not in git), which the builder puts in the pak. The builder's first build runs it
+# (build.rs); run it again after a change of the logic.
 set -e
 cd "$(dirname "$0")"
 game=vf4

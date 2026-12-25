@@ -560,6 +560,7 @@ dependencies = [
 [[package]]
 name = "kumite_assets"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "bytemuck",
  "glam",
@@ -574,6 +575,7 @@ dependencies = [
 [[package]]
 name = "kumite_fs"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "wasm-bindgen",
  "web-sys",
@@ -582,6 +584,7 @@ dependencies = [
 [[package]]
 name = "kumite_pak"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "anyhow",
  "serde",
@@ -592,6 +595,7 @@ dependencies = [
 [[package]]
 name = "kumite_sdk"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "bytemuck",
  "ecolor",
@@ -605,6 +609,7 @@ dependencies = [
 [[package]]
 name = "kumite_settings"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "anyhow",
  "log",
@@ -616,6 +621,7 @@ dependencies = [
 [[package]]
 name = "kumite_view"
 version = "0.13.0"
+source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
 dependencies = [
  "bytemuck",
  "glam",
@@ -781,6 +787,7 @@ dependencies = [
 [[package]]
 name = "ok_pak_assets"
 version = "0.1.0"
+source = "git+https://github.com/openkumite/ok_pak_common?branch=main#d353251d5b4e4159ea3942187f6139f91fb60688"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -799,6 +806,7 @@ dependencies = [
 [[package]]
 name = "ok_pak_common"
 version = "0.1.0"
+source = "git+https://github.com/openkumite/ok_pak_common?branch=main#d353251d5b4e4159ea3942187f6139f91fb60688"
 dependencies = [
  "anyhow",
  "glam",
@@ -812,6 +820,7 @@ dependencies = [
 [[package]]
 name = "ok_vf4_converter"
 version = "0.1.0"
+source = "git+https://github.com/openkumite/ok_vf4_converter?branch=main#6c964de62fb05f7fd051c7e917e65a986637d952"
 dependencies = [
  "anyhow",
  "encoding_rs",

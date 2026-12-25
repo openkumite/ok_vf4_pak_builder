@@ -18,10 +18,10 @@ game = []
 [dependencies]
 anyhow.workspace = true
 glam = { version = "=0.34.3", features = ["bytemuck", "libm", "scalar-math", "serde"] }
-ok_pak_assets = { path = "../../ok_pak_common/assets" }
-kumite_fs = { path = "../../openkumite/crates/kumite_fs" }
-kumite_settings = { path = "../../openkumite/crates/kumite_settings" }
-kumite_sdk = { path = "../../openkumite/crates/kumite_sdk", features = ["ui"] }
+ok_pak_assets = { git = "https://github.com/openkumite/ok_pak_common", branch = "main" }
+kumite_fs = { git = "https://github.com/openkumite/openkumite", branch = "main" }
+kumite_settings = { git = "https://github.com/openkumite/openkumite", branch = "main" }
+kumite_sdk = { git = "https://github.com/openkumite/openkumite", branch = "main", features = ["ui"] }
 libm = "=0.2.16"
 ok_pak_common.workspace = true
 png = "0.18"

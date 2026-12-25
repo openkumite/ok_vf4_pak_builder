@@ -3579,35 +3579,79 @@ fn command_reset_initializes_original_anchor_pose_before_demo_input() {
     }
 }
 
-/// Two CPUs with the original's rules play a fight out: they strike, guard, throw and knock each other out.
+/// Two CPUs with the original's rules play fights out: they strike, guard, throw, tech and knock each other out.
 #[test]
 fn cpus_fight_each_other() {
     let Some(s) = setup(["AKI", "LAU"], "ARE") else { return };
     let root = std::env::var_os("OK_VF4_ASSETS").unwrap();
     let ai = serde_json::from_slice(&std::fs::read(std::path::Path::new(&root).join("gameplay/cpu_ai.json")).unwrap()).unwrap();
-    let mut fight = Fight::new(&s);
-    let mut cpus = [0, 1].map(|i| {
-        let mut cpu = vf4::cpu::Cpu::new(&ai, s.fighters[i].char_id, 7 + i as u32).unwrap();
-        cpu.set_rank(30, 4, 2).unwrap();
-        cpu
-    });
-    let (mut guards, mut throws) = (0, 0);
-    for _ in 0..6000 {
-        let was = fight.f.each_ref().map(|f| f.state);
-        let pads = [0, 1].map(|i| {
-            let p = cpus[i].pad(&fight.seen(&s, i));
-            let (fw, bk, right) = (p & 0x10 != 0, p & 0x20 != 0, fight.toward_right(i));
-            Buttons { left: if right { bk } else { fw }, right: if right { fw } else { bk }, up: p & 0x80 != 0, down: p & 0x40 != 0, g: p & 1 != 0, p: p & 2 != 0, k: p & 4 != 0 }
+    let mut seen = [0; 4];
+    for seed in 0..6 {
+        let mut fight = Fight::new(&s);
+        let mut cpus = [0, 1].map(|i| {
+            let mut cpu = vf4::cpu::Cpu::new(&ai, s.fighters[i].char_id, 7 + 10 * seed + i as u32).unwrap();
+            cpu.set_rank(30, 4, 2).unwrap();
+            cpu
         });
-        fight.step(&s, pads);
-        for (f, was) in fight.f.iter().zip(was) {
-            guards += u32::from(f.state == State::Blockstun && was != f.state);
-            throws += u32::from(f.state == State::Thrown && was != f.state);
-        }
-        if fight.f.iter().any(|f| f.wins > 0) {
-            assert!(guards > 0 && throws > 0, "{guards} guards, {throws} throws");
-            return;
+        let mut frames = 0;
+        while fight.f.iter().all(|f| f.wins == 0) {
+            frames += 1;
+            assert!(frames < 6000, "no round won in 100 seconds");
+            let was = fight.f.each_ref().map(|f| (f.state, f.mot.name.clone()));
+            let pads = [0, 1].map(|i| {
+                let p = cpus[i].pad(&fight.seen(&s, i));
+                let (fw, bk, right) = (p & 0x10 != 0, p & 0x20 != 0, fight.toward_right(i));
+                Buttons { left: if right { bk } else { fw }, right: if right { fw } else { bk }, up: p & 0x80 != 0, down: p & 0x40 != 0, g: p & 1 != 0, p: p & 2 != 0, k: p & 4 != 0 }
+            });
+            fight.step(&s, pads);
+            for (f, (state, motion)) in fight.f.iter().zip(&was) {
+                let new = [f.state == State::Hitstun, f.state == State::Blockstun, f.state == State::Thrown, f.mot.name.starts_with("VFX_UKM_")];
+                for (count, new) in seen.iter_mut().zip(new) {
+                    *count += u32::from(new && (*state != f.state || *motion != f.mot.name));
+                }
+            }
         }
     }
-    panic!("no round won in 100 seconds");
+    println!("hits, guards, throws, tech rolls: {seen:?}");
+    assert!(seen.iter().all(|&n| n > 1), "hits, guards, throws, tech rolls: {seen:?}");
+}
+
+/// P+K+G near the landing gets up on the frame after it, up and down to a side, and the fighter is free at the motion's
+/// recovery (the original's Arcade fights: `VFX_TD_NORMAL` lands, `VFX_UKM_*` 1 the frame after, free at 40, 30 and 30).
+#[test]
+fn tech_rolls_follow_the_landing() {
+    use vf4::fight::State;
+    let Some(s) = setup(["AKI", "LAU"], "ARE") else { return };
+    // (LAU is on the right, facing left: down is its left)
+    let cases = [(Some(10), 0, Some(("VFX_UKM_AOMUKE_FR", 40))), (Some(10), 1, Some(("VFX_UKM_AOMUKE_R", 30))), (Some(10), 2, Some(("VFX_UKM_AOMUKE_L", 30))), (Some(0), 0, None), (None, 0, None)];
+    for (press, hold, expected) in cases {
+        let mut f = vf4::fight::Fight::new(&s);
+        for _ in 0..200 {
+            f.step(&s, [Buttons::default(); 2]);
+        }
+        let (mut fell, mut landed, mut rolled, mut free) = (None, None, None, None);
+        for n in 0..140 {
+            let on = fell.zip(press).is_some_and(|(at, after)| n == at + after);
+            let held = fell.is_some() && rolled.is_none();
+            let kick = Buttons { right: n < 25, k: n == 26, ..Default::default() };
+            f.step(&s, [kick, Buttons { p: on, k: on, g: on, up: held && hold == 1, down: held && hold == 2, ..Default::default() }]);
+            let v = &f.f[1];
+            if v.state == State::Falling {
+                fell = fell.or(Some(n));
+            }
+            if v.state == State::Landed {
+                landed = landed.or(Some(n));
+            }
+            if v.mot.name.starts_with("VFX_UKM_") {
+                rolled = rolled.or(Some((n, v.mot.name.clone())));
+            }
+            if let (Some((at, _)), true) = (&rolled, v.state.free()) {
+                free = free.or(Some(n - at + 1));
+            }
+        }
+        let landed = landed.expect("the kick knocks down");
+        assert_eq!(rolled, expected.map(|(name, _)| (landed + 1, name.to_string())), "press {press:?} hold {hold}");
+        // (seen after the step that begins on the recovery's frame)
+        assert_eq!(free, expected.map(|(_, frame)| frame + 1));
+    }
 }

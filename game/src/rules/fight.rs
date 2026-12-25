@@ -11,6 +11,7 @@ mod crossover;
 mod gaze;
 mod recovery;
 mod seen;
+mod tech;
 
 use super::ctrl::{self, Request, Script, Vm};
 use super::data::{Common, Fighter as Data, Motion, Move};
@@ -282,6 +283,8 @@ pub struct Fighter {
     /// after its authored stun has expired (act_rc_rise, phase 3).
     down_wait: Option<u16>,
     down_after_landing: Option<String>,
+    /// F+0x120: the tech roll's window and press (`tech.rs`)
+    tech: u8,
     /// landed this frame: the motion jumps to its landing frame on the next (PCSX2: Brad's VFX_TD_NORMAL shows 47 on
     /// the landing frame, 63 on the next)
     landed: bool,
@@ -790,6 +793,7 @@ impl Fighter {
             down_t: 0,
             down_wait: None,
             down_after_landing: None,
+            tech: 0,
             landed: false,
             jump_phase: None,
             jump_flags: 0,
@@ -823,6 +827,20 @@ impl Fighter {
             escape_exit_turn: None,
             caught: None,
             deflected: None,
+        }
+    }
+
+    /// Turns the motion that starts; the pose it blends from stays.
+    fn turn_in_place(&mut self, turn: f32) {
+        if turn == 0.0 {
+            return;
+        }
+        self.yaw = wrap(self.yaw + turn);
+        if let Some(b) = &mut self.mot.blend {
+            let r0 = Vec3::new(self.mot.root_prev[0], 0.0, self.mot.root_prev[2]);
+            let about = Mat4::from_translation(r0) * Mat4::from_rotation_y(-turn) * Mat4::from_translation(-r0);
+            *b.from = b.from.map(|n| about * n);
+            b.sync_root();
         }
     }
 
@@ -1033,6 +1051,7 @@ impl Fight {
         f.escape_attempts = u8::from(s.info(i, name).is_some_and(|m| m.throw_damage_frame.is_some()));
         f.recovery = None;
         f.down_wait = None;
+        f.tech = 0;
         let root_prev = if walk_root && blend.is_some() {
             [0.0, root0[1], 0.0]
         } else if blend.is_some() {
@@ -1047,15 +1066,7 @@ impl Fight {
         f.motion_entry_facing = previous_facing;
         f.movement_target = None;
         f.target_flight = false;
-        if motion_turn != 0.0 {
-            f.yaw = wrap(f.yaw + motion_turn);
-            if let Some(b) = &mut f.mot.blend {
-                let r0 = Vec3::new(f.mot.root_prev[0], 0.0, f.mot.root_prev[2]);
-                let about = Mat4::from_translation(r0) * Mat4::from_rotation_y(-motion_turn) * Mat4::from_translation(-r0);
-                *b.from = b.from.map(|n| about * n);
-                b.sync_root();
-            }
-        }
+        f.turn_in_place(motion_turn);
         if !f.air {
             f.gmul = 1.0;
         }
@@ -1366,10 +1377,13 @@ impl Fight {
     /// motion's landing height, used by airborne command selection.
     fn landing_frames(&self, s: &Setup, i: usize) -> i32 {
         let f = &self.f[i];
-        let Some(a) = s.info(i, &f.mot.name).and_then(|m| m.air) else { return 0 };
+        let Some(m) = s.info(i, &f.mot.name) else { return 0 };
         if !f.air {
-            return (a.land_frame - f.mot.f as i32 + 1).max(0);
+            let authored = m.timeline.iter().find(|e| e.kind == "set_flags_c00").map(|e| e.frame);
+            let lands = m.air.is_some() || m.flags_at(f.mot.f as i32) & 0x20_0040 != 0;
+            return authored.or_else(|| lands.then(|| m.land_frame(f.mot.len))).map_or(0, |n| (n - f.mot.f as i32 + 1).max(0));
         }
+        let Some(a) = m.air else { return 0 };
         let acc = s.common.gravity * f.gmul;
         if acc <= 0.0 {
             return 0;
@@ -1510,6 +1524,9 @@ impl Fight {
                 self.f[i].rotation_counter = counter;
             }
             self.f[i].vm = vm;
+            if self.tech_roll(s, i) {
+                continue;
+            }
             if let Some(word) = req {
                 // Direct class-5 continuations have already passed the CTRL
                 // result/range checks. Preserve their alignment flags and
@@ -1711,6 +1728,9 @@ impl Fight {
                 f.flash -= 1;
             }
         }
+        for i in 0..2 {
+            self.tech_window(s, i);
+        }
         self.step_secondary(s, 2);
     }
 
@@ -1826,10 +1846,11 @@ impl Fight {
         // an attack's recovery over (type 1 recovery_end), the attacker acts again; its motion plays on to its end
         // otherwise (charlogic.md 2.1.0)
         let ends_down = self.attack_ends_down(s, i);
+        let tech = self.techs(i);
         let f = &mut self.f[i];
         let rec = f.recovery.or_else(|| s.info(i, &f.mot.name).and_then(|m| m.recovery_end));
         let paired = s.info(i, &f.mot.name).is_some_and(|m| m.flags & 0x30_0000 != 0);
-        if matches!(f.state, State::Attack | State::Throw) && !paired && rec.is_some_and(|r| f.mot.f as i32 >= r) {
+        if (tech || matches!(f.state, State::Attack | State::Throw)) && !paired && rec.is_some_and(|r| f.mot.f as i32 >= r) {
             if ends_down {
                 // Recovery releases the attack, but rct_sub_rise (0x1f37a0)
                 // also waits for the animation-ended bit before class 9.
@@ -3830,6 +3851,10 @@ impl Fight {
 
     /// The knockdown chain: reaction, lying, rise [G timing: the game's rises are chosen by input or the CPU].
     fn down(&mut self, s: &Setup, i: usize, from: &str) {
+        // (its tech roll was asked for: it starts on the next frame)
+        if self.f[i].tech & 2 != 0 && self.f[i].hp > 0 {
+            return;
+        }
         if self.f[i].air {
             self.f[i].down_after_landing = Some(from.to_string());
             return;

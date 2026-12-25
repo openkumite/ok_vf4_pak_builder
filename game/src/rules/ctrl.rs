@@ -360,6 +360,8 @@ pub struct Vm {
     prev_held: u32,
     /// Oldest sample still available after accepting Guard (RC+0xe).
     guard_floor: Option<usize>,
+    /// this frame's combined presses (`now_trig` 0x730c98)
+    pub trigger: u32,
     stored: u32,
     stored_at: usize,
     span: usize,
@@ -402,6 +404,7 @@ impl Default for Vm {
             timed_active: None,
             prev_held: 0,
             guard_floor: None,
+            trigger: 0,
             stored: 0,
             stored_at: 0,
             span: 0,
@@ -424,7 +427,7 @@ fn s16(v: u32) -> i32 {
 impl Vm {
     /// G, P or K went down this frame.
     pub fn pressed(&self) -> bool {
-        self.ring[self.head].newp & 7 != 0
+        self.ring[self.newest()].newp & 7 != 0
     }
 
     pub fn throw_started(&mut self) {
@@ -750,7 +753,17 @@ impl Vm {
             self.stored_at = at;
             b = 0;
         }
+        if self.read_at.is_none() {
+            self.trigger = b;
+        }
         (b, one_frame_release)
+    }
+
+    /// What was pressed so far no longer counts (`rct_sub_ukemi` 0x1f33e0 moves its read points to the newest sample).
+    pub fn forget(&mut self) {
+        self.guard_floor = Some(self.newest());
+        self.buffered = 0;
+        self.stored = 0;
     }
 
     /// `rct_guard_ctrl` 0x1f40b0, on G alone even in a busy motion: what was pressed before it is spent, so letting go

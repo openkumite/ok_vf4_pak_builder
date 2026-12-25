@@ -1093,9 +1093,9 @@ as skipped coverage, not as evidence that a feature works.
   cancels, buffered inputs, simultaneous buttons, side changes, throw escapes.
   Compare input and motion timelines with PCSX2, including boundary frames.
 - [ ] Combat rules: all fighters, Shun drink-dependent rules, stances, throws,
-  reversals, evades, stagger recovery, ukemi, rising, juggles, wall/fence and
+  reversals, evades, stagger recovery, rising, juggles, wall/fence and
   corner interactions. Record frame, damage, position, and recovery differences.
-- [ ] CPU: the original's decisions are ported and checked against recorded fights; missing are its memory of the player's strings, tech rolls,
+- [ ] CPU: the original's decisions are ported and checked against recorded fights; missing are its memory of the player's strings,
   and Quest NPC characteristics.
 - [ ] Round/match flow: intro, calls, clock, KO/time-up/draw, replay, win poses,
   camera, retry/continue, and transitions.

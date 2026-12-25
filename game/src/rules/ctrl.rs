@@ -312,6 +312,11 @@ impl BranchInput {
         self.0.raw & 0xf0 == expand(mask, self.0.directions)
     }
 
+    /// rctc_level_bit: a direction held now.
+    pub fn held_direction(&self, bit: u32) -> bool {
+        self.0.raw & bit_of(bit, self.0.directions) != 0
+    }
+
     /// rctc_last_bit: retain the last direction on either released axis.
     pub fn sticky_direction(&self, bit: u32) -> bool {
         self.0.sticky & bit_of(bit, self.0.directions) != 0
@@ -754,7 +759,7 @@ impl Vm {
             b = 0;
         }
         if self.read_at.is_none() {
-            self.trigger = b;
+            self.trigger = b | (e.newp & 0xf0);
         }
         (b, one_frame_release)
     }

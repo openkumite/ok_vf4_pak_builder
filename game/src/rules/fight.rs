@@ -9,9 +9,9 @@ use crate::rules as vf4;
 mod alignment;
 mod crossover;
 mod gaze;
+mod getup;
 mod recovery;
 mod seen;
-mod tech;
 
 use super::ctrl::{self, Request, Script, Vm};
 use super::data::{Common, Fighter as Data, Motion, Move};
@@ -278,12 +278,13 @@ pub struct Fighter {
     last_dmg: i32,
     pub out: bool,
     recent: Vec<String>,
+    /// lying: frames since its lock ended, whether it stays (a passive dummy), presses, and the rise they ask for
     down_t: i32,
-    /// Natural recovery after a self-down attack: remaining neutral wait
-    /// after its authored stun has expired (act_rc_rise, phase 3).
-    down_wait: Option<u16>,
+    down_hold: bool,
+    mash: i32,
+    rise: Option<usize>,
     down_after_landing: Option<String>,
-    /// F+0x120: the tech roll's window and press (`tech.rs`)
+    /// F+0x120: the tech roll's window and press (`getup.rs`)
     tech: u8,
     /// landed this frame: the motion jumps to its landing frame on the next (PCSX2: Brad's VFX_TD_NORMAL shows 47 on
     /// the landing frame, 63 on the next)
@@ -791,7 +792,9 @@ impl Fighter {
             out: false,
             recent: Vec::new(),
             down_t: 0,
-            down_wait: None,
+            down_hold: false,
+            mash: 0,
+            rise: None,
             down_after_landing: None,
             tech: 0,
             landed: false,
@@ -1050,7 +1053,6 @@ impl Fight {
         f.escape_exit_turn = None;
         f.escape_attempts = u8::from(s.info(i, name).is_some_and(|m| m.throw_damage_frame.is_some()));
         f.recovery = None;
-        f.down_wait = None;
         f.tech = 0;
         let root_prev = if walk_root && blend.is_some() {
             [0.0, root0[1], 0.0]
@@ -1199,19 +1201,9 @@ impl Fight {
         if !self.play(s, i, &name, true, End::None, Some(State::Down)) {
             return false;
         }
-        self.f[i].down_t = 0;
+        self.f[i].down_hold = true;
         self.f[i].fresh = true;
         true
-    }
-
-    /// A passive command-training dummy stays down until the exercise
-    /// resets it; it does not use the ordinary opponent's recovery timer.
-    pub fn hold_training_down(&mut self, i: usize) {
-        if self.training
-            && let Some(f) = self.f.get_mut(i).filter(|f| f.state == State::Down)
-        {
-            f.down_t = 0;
-        }
     }
 
     /// actExecRobKamae (0x1fbc20): Training starts at the selected
@@ -1502,8 +1494,9 @@ impl Fight {
             // the buffered command now so it can start on that same frame,
             // rather than inserting an extra idle frame after recovery.
             let reaction_ready = matches!(f.state, State::Hitstun | State::Blockstun) && f.stun == 0;
-            let locked = !fighting || (!escape_ready && !reaction_ready && !matches!(f.state, State::Stand | State::Crouch | State::Walk | State::Guard | State::Move | State::Attack | State::Throw));
-            let attack_ready = matches!(f.state, State::Attack | State::Throw)
+            let locked = !fighting
+                || (!escape_ready && !reaction_ready && !matches!(f.state, State::Stand | State::Crouch | State::Walk | State::Guard | State::Move | State::Attack | State::Throw | State::Rising));
+            let attack_ready = matches!(f.state, State::Attack | State::Throw | State::Rising)
                 && !self.attack_ends_down(s, i)
                 && f.recovery.or_else(|| s.info(i, &f.mot.name).and_then(|m| m.recovery_end)).is_some_and(|r| f.mot.f as i32 >= r);
             // rc_check_status (0x1f4ec0) uses motion flag 1 as the
@@ -1526,6 +1519,9 @@ impl Fight {
             self.f[i].vm = vm;
             if self.tech_roll(s, i) {
                 continue;
+            }
+            if req.is_none() {
+                self.rise_press(s, i);
             }
             if let Some(word) = req {
                 // Direct class-5 continuations have already passed the CTRL
@@ -1850,7 +1846,7 @@ impl Fight {
         let f = &mut self.f[i];
         let rec = f.recovery.or_else(|| s.info(i, &f.mot.name).and_then(|m| m.recovery_end));
         let paired = s.info(i, &f.mot.name).is_some_and(|m| m.flags & 0x30_0000 != 0);
-        if (tech || matches!(f.state, State::Attack | State::Throw)) && !paired && rec.is_some_and(|r| f.mot.f as i32 >= r) {
+        if (tech || matches!(f.state, State::Attack | State::Throw | State::Rising)) && !paired && rec.is_some_and(|r| f.mot.f as i32 >= r) {
             if ends_down {
                 // Recovery releases the attack, but rct_sub_rise (0x1f37a0)
                 // also waits for the animation-ended bit before class 9.
@@ -1859,10 +1855,6 @@ impl Fight {
                 if rec.is_some_and(|r| f.mot.f as i32 > r.max(f.mot.len)) {
                     let from = f.mot.name.clone();
                     self.down(s, i, &from);
-                    // act_rc_rise 0x207d10..0x207d6c waits out the remaining
-                    // down lock, then 40 frames before an automatic rise.
-                    self.f[i].down_t = 0;
-                    self.f[i].down_wait = Some(40);
                     return;
                 }
             } else {
@@ -2050,7 +2042,7 @@ impl Fight {
     /// frames back). Fragments with unsupported operations still do not fire.
     fn branch(&mut self, s: &Setup, i: usize) {
         let f = &self.f[i];
-        if !matches!(f.state, State::Attack | State::Move | State::Throw | State::Thrown) || f.branch.as_ref().is_some_and(|b| b.0 != f.mot.name) {
+        if !matches!(f.state, State::Attack | State::Move | State::Throw | State::Thrown | State::Rising) || f.branch.as_ref().is_some_and(|b| b.0 != f.mot.name) {
             self.f[i].branch = None;
             return;
         }
@@ -2090,6 +2082,7 @@ impl Fight {
                             }
                         }
                         4 if input.branch_direction(w >> 16) => {}
+                        6 if input.held_direction((w >> 8) & 0xff) => {}
                         0x45 if input.sticky_direction((w >> 8) & 0xff) => {}
                         op @ 27..=30 => {
                             let who = if op >= 29 { self.view(s, 1 - i) } else { me };
@@ -2154,6 +2147,7 @@ impl Fight {
             return;
         }
         let name = match ctrl::resolve(word) {
+            _ if word >> 24 == 9 => self.rise_branch(s, i, word).filter(|n| s.motion(i, n).is_some()),
             Some(Request::Motion(id)) => s.name_of(i, id).filter(|n| s.motion(i, n).is_some()).map(str::to_string),
             Some(Request::Basic(row)) => s.basic(i, self.f[i].style, row).map(str::to_string),
             None => None,
@@ -2374,7 +2368,6 @@ impl Fight {
                         let from = f.mot.name.clone();
                         self.down(s, i, &from);
                         self.f[i].stun = 1;
-                        self.f[i].down_wait = Some(40);
                     } else {
                         // An attack can finish crouching through timeline bit 13.
                         // Neutral recovery then starts the rising animation, as
@@ -3849,7 +3842,7 @@ impl Fight {
         matches!(f.state, State::Attack | State::Throw) && s.info(i, &f.mot.name).is_some_and(|m| m.flags2 & 0xbf00 == 0x300 && m.flags & 0x30_0000 == 0)
     }
 
-    /// The knockdown chain: reaction, lying, rise [G timing: the game's rises are chosen by input or the CPU].
+    /// The knockdown chain: reaction, lying, rise (`getup.rs`).
     fn down(&mut self, s: &Setup, i: usize, from: &str) {
         // (its tech roll was asked for: it starts on the next frame)
         if self.f[i].tech & 2 != 0 && self.f[i].hp > 0 {
@@ -3876,13 +3869,9 @@ impl Fight {
             f.launch = None;
             return;
         }
-        let thrown = self.f[i].state == State::Thrown;
-        let authored_down_count = self.f[i].authored_down_count;
         // The authored motion's face-down flag also covers throws whose
         // names contain no orientation suffix (Brad's clinch finisher).
         let face_down = s.info(i, from).map_or_else(|| from.contains("UTU") || from.ends_with("_UT"), |m| m.flags & 0x80_0000 != 0);
-        // (PCSX2, training: Brad lies in VFX_DD_KAMAE after VFX_TD_NORMAL, 20 frames, then VFX_DT_SONOBA rises in
-        // place: a fighter that presses nothing)
         let lie = if face_down { ["VFX_DD_KAMAE_R", "VFX_DD_NORMALDOWN_R"] } else { ["VFX_DD_KAMAE", "VFX_DD_NORMALDOWN"] };
         self.f[i].state = State::Down;
         self.f[i].combo = 0;
@@ -3891,62 +3880,8 @@ impl Fight {
         if let Some(n) = motion {
             self.play(s, i, n, true, End::None, Some(State::Down));
         }
-        // Normal thrown recovery waits out its damage-derived lock, then
-        // the 40-frame automatic rise delay (act_rc_rise 0x207d10).
-        // pp_set_down_cnt explicitly replaces that schedule: Akira's P+G
-        // supplies 10 on frame 70 and its receiver rises eight frames after
-        // the pair ends. Non-throw knockdown timing remains a separate path.
-        let stun = self.f[i].stun;
-        if thrown && !authored_down_count {
-            self.f[i].down_wait = Some(40);
-        }
-        self.f[i].down_t = if self.f[i].hp <= 0 {
-            0
-        } else if thrown && stun > 0 {
-            stun + 2
-        } else {
-            20
-        };
-    }
-
-    fn down_tick(&mut self, s: &Setup, i: usize) {
         let f = &mut self.f[i];
-        if f.state != State::Down || f.hp <= 0 {
-            return;
-        }
-        if let Some(wait) = f.down_wait.as_mut() {
-            if f.stun > 0 {
-                f.stun -= 1;
-                return;
-            }
-            *wait = wait.saturating_sub(1);
-            if *wait > 0 {
-                return;
-            }
-        } else {
-            if f.down_t <= 0 {
-                return;
-            }
-            f.down_t -= 1;
-            if f.down_t > 0 {
-                return;
-            }
-        }
-        if self.phase != Phase::Fight {
-            return;
-        }
-        f.stun = 0;
-        let face_down = f.mot.name.ends_with("_R");
-        let rise = if face_down { ["VFX_DT_SONOBA_R", "VFX_DS_UTUBUSE_RISEF"] } else { ["VFX_DT_SONOBA", "VFX_DS_AOMUKE_RISEF"] };
-        // (it rises facing the way it lies: PCSX2, Lau thrown by Akira rises backing away from him)
-        match rise.iter().find(|n| s.motion(i, n).is_some()) {
-            Some(n) => {
-                self.play(s, i, n, false, End::Stance, Some(State::Rising));
-                // (act_rc_rise 0x207fc8)
-                self.hs = self.hs.max(s.info(i, n).and_then(|m| m.recovery_end).unwrap_or(0));
-            }
-            None => self.stance(s, i),
-        }
+        (f.down_t, f.down_hold, f.mash, f.rise) = (0, false, 0, None);
     }
 
     /// The body push (0x11a020 + 0x11a3f8): its direction frozen inside 1.2 m so the fighters do not swap sides.

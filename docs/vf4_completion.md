@@ -427,7 +427,9 @@ now start at their captured frame, with exact dash/run/attack counters. The
 lariat enters face-down recovery instead of returning to standing; its
 remaining authored stun and subsequent 40-frame automatic-rise wait are kept
 separate. The capture covers the down transition and continued lying pose;
-manual get-up options and broader knockdown recovery still need parity work.
+The presses while lying (`fight/getup.rs`, `rct_sub_rise` 0x1f3760) shorten
+the lock and choose the rise: in place, rolls back and to both sides, high and
+low rising kicks, also late in the rise; the Training dummy taps G.
 The 139-test suite passed with the down-stun and Brad high-avoidance fixes
 (`running-defense-full-suite.log`). Brad's authored sway/duck high-protection
 windows are now consumed by the strike filter; the focused test covers all
@@ -469,7 +471,7 @@ cases pass, including preserving flagged requests and leaving Evolution's
 ordinary motion 520 unchanged (`dynamic-fall-test.log`). All 141 VF4 tests pass (`dynamic-fall-full-suite.log`); the roster audit
 remains 1,810/1,850 with no recognition losses or gains. Live reference checks
 of those additional dynamic choices remain pending. Broader
-knockdown stun/get-up paths remain incomplete.
+knockdown stun paths remain incomplete.
 
 Brad Command Training 51 and 64 now reach their neck-clinch continuations.
 The original counter-hit dummy has four exercise-specific guard inputs

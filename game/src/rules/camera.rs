@@ -197,37 +197,6 @@ impl Camera {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finishing_shot_keeps_its_eye_when_the_fighters_cross() {
-        let a = Vec3::new(-1.0, 4.0, 0.0);
-        let b = Vec3::new(1.0, 4.0, 0.0);
-        let mut c = Camera::new(a, b, [5.0; 2], 4.0);
-        let eye = c.eye;
-        for frame in 0..150 {
-            c.finish(Vec3::new(frame as f32 * 0.01, 4.7, 0.2));
-            assert_eq!(c.eye, eye);
-            assert!((c.eye - c.target).length() > 3.0);
-        }
-        let next = Camera::new(a, b, [5.0; 2], 4.0);
-        assert_eq!(next.fov, 45.0);
-        assert!((next.eye - eye).length() < 0.001);
-    }
-
-    /// PCSX2 (training, save state 16: Akira at x -0.99, Brad at 1.006 on the floor at 4 m): the eye (0, 5, 3.45),
-    /// the look-at (0, 5, 0), the field of view 45.
-    #[test]
-    fn the_round_starts_as_on_the_ps2() {
-        let c = Camera::new(Vec3::new(-0.99, 4.0, 0.0), Vec3::new(1.006, 4.0, 0.0), [5.0, 5.03], 4.0);
-        assert!((c.eye - Vec3::new(0.0, 5.0, 3.45)).length() < 0.01, "{}", c.eye);
-        assert!((c.target - Vec3::new(0.0, 5.0, 0.0)).length() < 0.01, "{}", c.target);
-        assert_eq!(c.fov, 45.0);
-    }
-}
-
 /// Authored winner camera data exported from Evolution's executable.
 #[derive(Default, serde::Deserialize)]
 pub struct Cameras {
@@ -338,5 +307,36 @@ impl Cameras {
         let eye = model.transform_point3(Vec3::new(values[0] * sign, values[1], values[2]));
         let target = model.transform_point3(Vec3::new(values[3] * sign, values[4], values[5]));
         Some((eye, target, values[6].to_radians(), values[7]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finishing_shot_keeps_its_eye_when_the_fighters_cross() {
+        let a = Vec3::new(-1.0, 4.0, 0.0);
+        let b = Vec3::new(1.0, 4.0, 0.0);
+        let mut c = Camera::new(a, b, [5.0; 2], 4.0);
+        let eye = c.eye;
+        for frame in 0..150 {
+            c.finish(Vec3::new(frame as f32 * 0.01, 4.7, 0.2));
+            assert_eq!(c.eye, eye);
+            assert!((c.eye - c.target).length() > 3.0);
+        }
+        let next = Camera::new(a, b, [5.0; 2], 4.0);
+        assert_eq!(next.fov, 45.0);
+        assert!((next.eye - eye).length() < 0.001);
+    }
+
+    /// PCSX2 (training, save state 16: Akira at x -0.99, Brad at 1.006 on the floor at 4 m): the eye (0, 5, 3.45),
+    /// the look-at (0, 5, 0), the field of view 45.
+    #[test]
+    fn the_round_starts_as_on_the_ps2() {
+        let c = Camera::new(Vec3::new(-0.99, 4.0, 0.0), Vec3::new(1.006, 4.0, 0.0), [5.0, 5.03], 4.0);
+        assert!((c.eye - Vec3::new(0.0, 5.0, 3.45)).length() < 0.01, "{}", c.eye);
+        assert!((c.target - Vec3::new(0.0, 5.0, 0.0)).length() < 0.01, "{}", c.target);
+        assert_eq!(c.fov, 45.0);
     }
 }

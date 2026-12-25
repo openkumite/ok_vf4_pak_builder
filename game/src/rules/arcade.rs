@@ -11,111 +11,6 @@ pub struct Bout {
     pub rank: usize,
 }
 
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-    use super::*;
-    fn fixture() -> Value {
-        serde_json::from_str(include_str!("../../tests/vf4/evo_arcade.json")).unwrap()
-    }
-    fn campaign(v: &Value, course: usize) -> Arcade {
-        Arcade::new(&v["arcade"], &v["manifest"], &v["stages"], "AKI", course, 2).unwrap()
-    }
-
-    #[test]
-    fn all_courses_reach_dural_then_stop() {
-        let v = fixture();
-        let first = [("AOI", "NOH"), ("SAR", "ROM"), ("PAI", "SUI"), ("LIO", "CAS")];
-        for (course, (fighter, stage)) in first.into_iter().enumerate() {
-            let mut a = campaign(&v, course);
-            assert_eq!((&*a.bout().unwrap().opponent, &*a.bout().unwrap().stage), (fighter, stage));
-            assert_eq!(a.bout().unwrap().rank, 3);
-            for chapter in 0..11 {
-                assert_eq!(a.chapter(), chapter);
-                if chapter == 10 {
-                    assert_eq!((&*a.bout().unwrap().opponent, &*a.bout().unwrap().stage), ("DUR", "DUR"));
-                }
-                for _ in 0..100 {
-                    a.fight_frame();
-                }
-                a.finish_match(true);
-                a.finish_match(true); // duplicate end notification must not skip a chapter
-                assert_eq!(a.chapter(), chapter + 1);
-                a.begin_bout();
-            }
-            assert_eq!(a.state(), State::Cleared);
-            assert_eq!(a.total_frames, 1100);
-            assert!(a.bout().is_none());
-            assert!(!a.retry());
-        }
-    }
-
-    #[test]
-    fn retry_preserves_opponent_and_includes_failed_attempt_time() {
-        let v = fixture();
-        let mut a = campaign(&v, 1);
-        for _ in 0..123 {
-            a.fight_frame();
-        }
-        a.finish_match(true);
-        a.begin_bout();
-        let b = a.bout().unwrap().clone();
-        for _ in 0..456 {
-            a.fight_frame();
-        }
-        a.finish_match(false);
-        for _ in 0..598 {
-            a.continue_frame();
-        }
-        assert_eq!(a.state(), State::Continue { frames: 1 });
-        assert!(a.retry());
-        a.begin_bout();
-        assert_eq!(a.chapter(), 1);
-        assert_eq!(a.bout(), Some(&b));
-        for _ in 0..7 {
-            a.fight_frame();
-        }
-        a.finish_match(true);
-        assert_eq!(a.total_frames, 586);
-        a.begin_bout();
-        a.finish_match(false);
-        for _ in 0..599 {
-            a.continue_frame();
-        }
-        assert_eq!(a.state(), State::GameOver);
-        assert!(!a.retry());
-        assert!(!a.return_to_menu());
-        for _ in 0..419 {
-            a.continue_frame();
-        }
-        assert!(!a.return_to_menu());
-        a.continue_frame();
-        assert!(a.return_to_menu());
-    }
-
-    #[test]
-    fn time_changes_dural_music_not_access() {
-        let v = fixture();
-        let mut a = campaign(&v, 0);
-        for _ in 0..10 {
-            a.finish_match(true);
-            a.begin_bout();
-        }
-        a.total_frames = 32400;
-        assert!(!a.slow_dural_music());
-        a.total_frames += 1;
-        assert!(a.slow_dural_music());
-        assert_eq!(a.bout().unwrap().opponent, "DUR");
-    }
-
-    #[test]
-    fn incomplete_pack_is_rejected_before_starting() {
-        let mut v = fixture();
-        v["manifest"]["fighters"].as_array_mut().unwrap().retain(|f| f["dir"] != "DUR");
-        assert!(Arcade::new(&v["arcade"], &v["manifest"], &v["stages"], "AKI", 0, 2).is_err());
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     NextBout,
@@ -232,5 +127,110 @@ impl Arcade {
 
     pub fn slow_dural_music(&self) -> bool {
         self.chapter == 10 && self.total_frames >= 32401
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    fn fixture() -> Value {
+        serde_json::from_str(include_str!("../../tests/vf4/evo_arcade.json")).unwrap()
+    }
+    fn campaign(v: &Value, course: usize) -> Arcade {
+        Arcade::new(&v["arcade"], &v["manifest"], &v["stages"], "AKI", course, 2).unwrap()
+    }
+
+    #[test]
+    fn all_courses_reach_dural_then_stop() {
+        let v = fixture();
+        let first = [("AOI", "NOH"), ("SAR", "ROM"), ("PAI", "SUI"), ("LIO", "CAS")];
+        for (course, (fighter, stage)) in first.into_iter().enumerate() {
+            let mut a = campaign(&v, course);
+            assert_eq!((&*a.bout().unwrap().opponent, &*a.bout().unwrap().stage), (fighter, stage));
+            assert_eq!(a.bout().unwrap().rank, 3);
+            for chapter in 0..11 {
+                assert_eq!(a.chapter(), chapter);
+                if chapter == 10 {
+                    assert_eq!((&*a.bout().unwrap().opponent, &*a.bout().unwrap().stage), ("DUR", "DUR"));
+                }
+                for _ in 0..100 {
+                    a.fight_frame();
+                }
+                a.finish_match(true);
+                a.finish_match(true); // duplicate end notification must not skip a chapter
+                assert_eq!(a.chapter(), chapter + 1);
+                a.begin_bout();
+            }
+            assert_eq!(a.state(), State::Cleared);
+            assert_eq!(a.total_frames, 1100);
+            assert!(a.bout().is_none());
+            assert!(!a.retry());
+        }
+    }
+
+    #[test]
+    fn retry_preserves_opponent_and_includes_failed_attempt_time() {
+        let v = fixture();
+        let mut a = campaign(&v, 1);
+        for _ in 0..123 {
+            a.fight_frame();
+        }
+        a.finish_match(true);
+        a.begin_bout();
+        let b = a.bout().unwrap().clone();
+        for _ in 0..456 {
+            a.fight_frame();
+        }
+        a.finish_match(false);
+        for _ in 0..598 {
+            a.continue_frame();
+        }
+        assert_eq!(a.state(), State::Continue { frames: 1 });
+        assert!(a.retry());
+        a.begin_bout();
+        assert_eq!(a.chapter(), 1);
+        assert_eq!(a.bout(), Some(&b));
+        for _ in 0..7 {
+            a.fight_frame();
+        }
+        a.finish_match(true);
+        assert_eq!(a.total_frames, 586);
+        a.begin_bout();
+        a.finish_match(false);
+        for _ in 0..599 {
+            a.continue_frame();
+        }
+        assert_eq!(a.state(), State::GameOver);
+        assert!(!a.retry());
+        assert!(!a.return_to_menu());
+        for _ in 0..419 {
+            a.continue_frame();
+        }
+        assert!(!a.return_to_menu());
+        a.continue_frame();
+        assert!(a.return_to_menu());
+    }
+
+    #[test]
+    fn time_changes_dural_music_not_access() {
+        let v = fixture();
+        let mut a = campaign(&v, 0);
+        for _ in 0..10 {
+            a.finish_match(true);
+            a.begin_bout();
+        }
+        a.total_frames = 32400;
+        assert!(!a.slow_dural_music());
+        a.total_frames += 1;
+        assert!(a.slow_dural_music());
+        assert_eq!(a.bout().unwrap().opponent, "DUR");
+    }
+
+    #[test]
+    fn incomplete_pack_is_rejected_before_starting() {
+        let mut v = fixture();
+        v["manifest"]["fighters"].as_array_mut().unwrap().retain(|f| f["dir"] != "DUR");
+        assert!(Arcade::new(&v["arcade"], &v["manifest"], &v["stages"], "AKI", 0, 2).is_err());
     }
 }

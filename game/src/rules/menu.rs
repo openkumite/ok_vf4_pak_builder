@@ -41,80 +41,6 @@ pub struct Entry {
     child: Option<String>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn reference() -> serde_json::Value {
-        serde_json::from_str(include_str!("../../tests/vf4/evo_menu.json")).unwrap()
-    }
-
-    #[test]
-    fn evolution_navigation_and_return_cursor() {
-        let mut menu = Menu::parse(&reference()).unwrap();
-        assert_eq!(menu.rows().map(|e| e.frame).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5]);
-        assert_eq!(menu.confirm(), Action::Launch(0)); // direct Arcade, no course submenu
-        menu.move_cursor(3);
-        assert_eq!(menu.confirm(), Action::None);
-        assert_eq!(menu.current().title, 2);
-        menu.move_cursor(1);
-        assert_eq!(menu.confirm(), Action::Launch(8)); // FREE
-        menu.move_cursor(1);
-        menu.confirm(); // TRIAL
-        assert_eq!(menu.current().title, 23);
-        menu.move_cursor(3);
-        assert_eq!(menu.confirm(), Action::Launch(12)); // MISSION
-        menu.move_cursor(1);
-        menu.confirm(); // EXIT returns to TRIAL, not COMMAND
-        assert_eq!(menu.current().label, "TRIAL");
-        menu.back();
-        assert_eq!(menu.current().label, "TRAINING");
-        menu.move_cursor(-4); // the first/last row is a stop, not a wrap
-        assert_eq!(menu.current().label, "ARCADE");
-        menu.move_cursor(99);
-        assert_eq!(menu.current().label, "OPTIONS");
-        assert_eq!(menu.back(), Action::Title);
-    }
-
-    #[test]
-    fn corrupt_links_are_rejected_before_navigation() {
-        let mut v = reference();
-        v["groups"]["menu"]["sMainSel_VS"]["words"][1] = "sMainSel_Arcade".into();
-        assert!(Menu::parse(&v).is_err());
-        v["groups"]["menu"]["sMainSel_VS"]["words"][1] = "missing".into();
-        assert!(Menu::parse(&v).is_err());
-    }
-
-    #[test]
-    fn selector_preserves_columns_and_reaches_dural() {
-        assert_eq!(ROSTER[select_move(0, 0, 1)], "SAR");
-        assert_eq!(ROSTER[select_move(7, 0, -1)], "DUR");
-        assert_eq!(ROSTER[select_move(15, 0, 1)], "JDK");
-        assert_eq!(ROSTER[select_move(14, 0, -1)], "BLK");
-        assert_eq!((select_move(0, -1, 0), select_move(15, -1, 0), select_move(6, 1, 0)), (15, 6, 15));
-        assert_eq!(select_move(14, 1, 0), 7);
-    }
-
-    #[test]
-    fn selector_matches_live_locked_cell_and_wrapping() {
-        let rows: serde_json::Value = serde_json::from_str(include_str!("../../tests/vf4/evo_ps2_selector_navigation.json")).unwrap();
-        for row in rows["transitions"].as_array().unwrap() {
-            let (x, y) = match row["key"].as_str().unwrap() {
-                "up" => (0, -1),
-                "down" => (0, 1),
-                "left" => (-1, 0),
-                "right" => (1, 0),
-                _ => panic!("unknown reference direction"),
-            };
-            // Retail cell zero is the locked Dural cell; native roster starts
-            // at retail cell one (Akira). Open here: Goh's up / down reach it.
-            let before = row["before"].as_u64().unwrap() as usize - 1;
-            let after = if before == 7 && y != 0 { 15 } else { row["after"].as_u64().unwrap() as usize - 1 };
-            assert_eq!(select_move(before, x, y), after, "{row}");
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     None,
@@ -229,6 +155,80 @@ impl Menu {
             Action::None
         } else {
             entry.action.map_or(Action::None, Action::Launch)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reference() -> serde_json::Value {
+        serde_json::from_str(include_str!("../../tests/vf4/evo_menu.json")).unwrap()
+    }
+
+    #[test]
+    fn evolution_navigation_and_return_cursor() {
+        let mut menu = Menu::parse(&reference()).unwrap();
+        assert_eq!(menu.rows().map(|e| e.frame).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(menu.confirm(), Action::Launch(0)); // direct Arcade, no course submenu
+        menu.move_cursor(3);
+        assert_eq!(menu.confirm(), Action::None);
+        assert_eq!(menu.current().title, 2);
+        menu.move_cursor(1);
+        assert_eq!(menu.confirm(), Action::Launch(8)); // FREE
+        menu.move_cursor(1);
+        menu.confirm(); // TRIAL
+        assert_eq!(menu.current().title, 23);
+        menu.move_cursor(3);
+        assert_eq!(menu.confirm(), Action::Launch(12)); // MISSION
+        menu.move_cursor(1);
+        menu.confirm(); // EXIT returns to TRIAL, not COMMAND
+        assert_eq!(menu.current().label, "TRIAL");
+        menu.back();
+        assert_eq!(menu.current().label, "TRAINING");
+        menu.move_cursor(-4); // the first/last row is a stop, not a wrap
+        assert_eq!(menu.current().label, "ARCADE");
+        menu.move_cursor(99);
+        assert_eq!(menu.current().label, "OPTIONS");
+        assert_eq!(menu.back(), Action::Title);
+    }
+
+    #[test]
+    fn corrupt_links_are_rejected_before_navigation() {
+        let mut v = reference();
+        v["groups"]["menu"]["sMainSel_VS"]["words"][1] = "sMainSel_Arcade".into();
+        assert!(Menu::parse(&v).is_err());
+        v["groups"]["menu"]["sMainSel_VS"]["words"][1] = "missing".into();
+        assert!(Menu::parse(&v).is_err());
+    }
+
+    #[test]
+    fn selector_preserves_columns_and_reaches_dural() {
+        assert_eq!(ROSTER[select_move(0, 0, 1)], "SAR");
+        assert_eq!(ROSTER[select_move(7, 0, -1)], "DUR");
+        assert_eq!(ROSTER[select_move(15, 0, 1)], "JDK");
+        assert_eq!(ROSTER[select_move(14, 0, -1)], "BLK");
+        assert_eq!((select_move(0, -1, 0), select_move(15, -1, 0), select_move(6, 1, 0)), (15, 6, 15));
+        assert_eq!(select_move(14, 1, 0), 7);
+    }
+
+    #[test]
+    fn selector_matches_live_locked_cell_and_wrapping() {
+        let rows: serde_json::Value = serde_json::from_str(include_str!("../../tests/vf4/evo_ps2_selector_navigation.json")).unwrap();
+        for row in rows["transitions"].as_array().unwrap() {
+            let (x, y) = match row["key"].as_str().unwrap() {
+                "up" => (0, -1),
+                "down" => (0, 1),
+                "left" => (-1, 0),
+                "right" => (1, 0),
+                _ => panic!("unknown reference direction"),
+            };
+            // Retail cell zero is the locked Dural cell; native roster starts
+            // at retail cell one (Akira). Open here: Goh's up / down reach it.
+            let before = row["before"].as_u64().unwrap() as usize - 1;
+            let after = if before == 7 && y != 0 { 15 } else { row["after"].as_u64().unwrap() as usize - 1 };
+            assert_eq!(select_move(before, x, y), after, "{row}");
         }
     }
 }

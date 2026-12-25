@@ -240,86 +240,6 @@ impl NextMotion {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{Event, Motion, Move, NextMotion, NodeChannels};
-
-    #[test]
-    fn authored_facing_lock_can_release_without_clearing_rate_overrides() {
-        let motion = Move { timeline: [(1, 0), (4, 2), (8, 1), (12, 3), (16, 5), (20, 4)].into_iter().map(|(frame, id)| Event { frame, id, kind: "revise".into() }).collect(), ..Default::default() };
-        assert_eq!(motion.revise_flags_at(0), 0);
-        assert_eq!(motion.revise_flags_at(1), 1);
-        assert_eq!(motion.revise_flags_at(7), 3);
-        assert_eq!(motion.revise_flags_at(8), 2);
-        assert_eq!(motion.revise_flags_at(12), 6);
-        assert_eq!(motion.revise_flags_at(16), 14);
-        assert_eq!(motion.revise_flags_at(20), 0);
-    }
-
-    #[test]
-    fn timed_turn_accumulates_signed_angles_and_obeys_flag_events() {
-        let mut motion = Move {
-            timeline: vec![Event { frame: 40, kind: "add_762".into(), id: 32768 }, Event { frame: 44, kind: "turn".into(), id: -16384 }, Event { frame: 48, kind: "clear_flag_bit".into(), id: 8 }],
-            ..Default::default()
-        };
-        assert_eq!(motion.exit_turn_at(39), 0);
-        assert_eq!(motion.exit_turn_at(40), i16::MIN);
-        assert_eq!(motion.exit_turn_at(44), 16384);
-        assert_eq!(motion.exit_turn_at(48), 0);
-        motion.flags = 0x100;
-        assert_eq!(motion.exit_turn_at(39), i16::MIN);
-        assert_eq!(motion.exit_turn_at(40), 0);
-        motion.exit_turn = Some(8192);
-        assert_eq!(motion.exit_turn_at(40), -24576);
-    }
-
-    #[test]
-    fn movement_root_applies_authored_translation_rotation_and_mirroring() {
-        let constant = |value| vec![(0, value, 0.0, 0.0)];
-        let mut motion = Motion {
-            name: "rotating root".into(),
-            frames: 2,
-            ch: NodeChannels::from_engine(
-                2,
-                [
-                    (0, "tx", constant(2.0)),
-                    (0, "ty", constant(3.0)),
-                    (0, "tz", constant(4.0)),
-                    (0, "ry", vec![(0, std::f32::consts::FRAC_PI_2, 0.0, 0.0), (1, -std::f32::consts::FRAC_PI_2, 0.0, 0.0)]),
-                    (46, "tx", constant(1.0)),
-                    (46, "ty", constant(5.0)),
-                    (46, "tz", constant(6.0)),
-                ],
-            ),
-        };
-        for (frame, expected) in [(0.0, [8.0, 8.0, 3.0]), (1.0, [-4.0, 8.0, 5.0])] {
-            for mirror in [false, true] {
-                let expected = glam::Vec3::from(expected) * glam::Vec3::new(if mirror { -1.0 } else { 1.0 }, 1.0, 1.0);
-                assert!(glam::Vec3::from(motion.root(frame, mirror)).distance(expected) < 0.00001);
-            }
-        }
-        motion.ch.nodes[0][4] = None;
-        assert_eq!(motion.root(0.0, false), [3.0, 8.0, 10.0]);
-    }
-
-    #[test]
-    fn grapple_limit_checks_the_updated_signed_byte() {
-        let next = NextMotion { request: 0x2000_162b, limit: 3, alternate: 5673, increment: 1 };
-        let mut count = 0;
-        assert_eq!(next.advance(&mut count), 0x2000_162b);
-        assert_eq!(next.advance(&mut count), 0x2000_162b);
-        assert_eq!(next.advance(&mut count), 0x2000_1629);
-        assert_eq!(count, 3);
-        count = i8::MAX;
-        assert_eq!(next.advance(&mut count), 0x2000_162b);
-        assert_eq!(count, i8::MIN);
-        let no_increment = NextMotion { increment: 0, ..next };
-        count = 3;
-        assert_eq!(no_increment.advance(&mut count), 0x2000_1629);
-        assert_eq!(count, 3);
-    }
-}
-
 /// Contact resistance authored by setup 40 (rcc_resist_check).
 #[derive(Clone, Copy, Debug)]
 pub struct Resistance {
@@ -969,5 +889,85 @@ impl Fighter {
                 c["faces"].as_array().into_iter().flatten().find(|f| f["name"].as_str().is_some_and(|n| n.ends_with(&format!("_{:02}", i + 1)))).and_then(|f| f["file"].as_str()).map(|f| root.join(f))
             }),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Event, Motion, Move, NextMotion, NodeChannels};
+
+    #[test]
+    fn authored_facing_lock_can_release_without_clearing_rate_overrides() {
+        let motion = Move { timeline: [(1, 0), (4, 2), (8, 1), (12, 3), (16, 5), (20, 4)].into_iter().map(|(frame, id)| Event { frame, id, kind: "revise".into() }).collect(), ..Default::default() };
+        assert_eq!(motion.revise_flags_at(0), 0);
+        assert_eq!(motion.revise_flags_at(1), 1);
+        assert_eq!(motion.revise_flags_at(7), 3);
+        assert_eq!(motion.revise_flags_at(8), 2);
+        assert_eq!(motion.revise_flags_at(12), 6);
+        assert_eq!(motion.revise_flags_at(16), 14);
+        assert_eq!(motion.revise_flags_at(20), 0);
+    }
+
+    #[test]
+    fn timed_turn_accumulates_signed_angles_and_obeys_flag_events() {
+        let mut motion = Move {
+            timeline: vec![Event { frame: 40, kind: "add_762".into(), id: 32768 }, Event { frame: 44, kind: "turn".into(), id: -16384 }, Event { frame: 48, kind: "clear_flag_bit".into(), id: 8 }],
+            ..Default::default()
+        };
+        assert_eq!(motion.exit_turn_at(39), 0);
+        assert_eq!(motion.exit_turn_at(40), i16::MIN);
+        assert_eq!(motion.exit_turn_at(44), 16384);
+        assert_eq!(motion.exit_turn_at(48), 0);
+        motion.flags = 0x100;
+        assert_eq!(motion.exit_turn_at(39), i16::MIN);
+        assert_eq!(motion.exit_turn_at(40), 0);
+        motion.exit_turn = Some(8192);
+        assert_eq!(motion.exit_turn_at(40), -24576);
+    }
+
+    #[test]
+    fn movement_root_applies_authored_translation_rotation_and_mirroring() {
+        let constant = |value| vec![(0, value, 0.0, 0.0)];
+        let mut motion = Motion {
+            name: "rotating root".into(),
+            frames: 2,
+            ch: NodeChannels::from_engine(
+                2,
+                [
+                    (0, "tx", constant(2.0)),
+                    (0, "ty", constant(3.0)),
+                    (0, "tz", constant(4.0)),
+                    (0, "ry", vec![(0, std::f32::consts::FRAC_PI_2, 0.0, 0.0), (1, -std::f32::consts::FRAC_PI_2, 0.0, 0.0)]),
+                    (46, "tx", constant(1.0)),
+                    (46, "ty", constant(5.0)),
+                    (46, "tz", constant(6.0)),
+                ],
+            ),
+        };
+        for (frame, expected) in [(0.0, [8.0, 8.0, 3.0]), (1.0, [-4.0, 8.0, 5.0])] {
+            for mirror in [false, true] {
+                let expected = glam::Vec3::from(expected) * glam::Vec3::new(if mirror { -1.0 } else { 1.0 }, 1.0, 1.0);
+                assert!(glam::Vec3::from(motion.root(frame, mirror)).distance(expected) < 0.00001);
+            }
+        }
+        motion.ch.nodes[0][4] = None;
+        assert_eq!(motion.root(0.0, false), [3.0, 8.0, 10.0]);
+    }
+
+    #[test]
+    fn grapple_limit_checks_the_updated_signed_byte() {
+        let next = NextMotion { request: 0x2000_162b, limit: 3, alternate: 5673, increment: 1 };
+        let mut count = 0;
+        assert_eq!(next.advance(&mut count), 0x2000_162b);
+        assert_eq!(next.advance(&mut count), 0x2000_162b);
+        assert_eq!(next.advance(&mut count), 0x2000_1629);
+        assert_eq!(count, 3);
+        count = i8::MAX;
+        assert_eq!(next.advance(&mut count), 0x2000_162b);
+        assert_eq!(count, i8::MIN);
+        let no_increment = NextMotion { increment: 0, ..next };
+        count = 3;
+        assert_eq!(no_increment.advance(&mut count), 0x2000_1629);
+        assert_eq!(count, 3);
     }
 }

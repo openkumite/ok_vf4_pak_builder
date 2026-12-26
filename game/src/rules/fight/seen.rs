@@ -40,7 +40,7 @@ impl Fight {
         if free {
             bits &= !1;
         }
-        if f.struck > 0 {
+        if f.attack_active(s, i) {
             bits |= 0x4000;
         }
         if !self.airborne_body(s, i) {

@@ -89,8 +89,8 @@ impl Fight {
         if f.state != State::Down || f.hp <= 0 || f.down_hold {
             return;
         }
+        f.stun = (f.stun - 1).max(0);
         if f.stun > 0 && 2 * f.mash < f.stun {
-            f.stun -= 1;
             return;
         }
         f.stun = 0;

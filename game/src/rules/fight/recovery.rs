@@ -2,11 +2,11 @@
 //! make_rsmooth_data 0x2ab230). These are authored poses, not an idle-motion
 //! crossfade. The pose stores local rotations and character-space IK targets.
 
-use super::{smooth_node, Fighter, Setup};
+use super::{smooth_node, Fighter, Limbs, Setup};
 use glam::{EulerRot, Mat4, Vec3};
 use ok_vf4_converter::rig;
 
-pub(super) fn apply(s: &Setup, i: usize, f: &Fighter, channels: &rig::Sampled) -> Option<rig::Posed> {
+pub(super) fn apply(s: &Setup, i: usize, f: &Fighter, channels: &rig::Sampled, current: &rig::Posed) -> Option<rig::Sampled> {
     let data = s.fighters[i].recovery_poses.as_ref()?;
     let m = s.info(i, &f.mot.name)?;
     let frames = data.blend_frames;
@@ -50,8 +50,6 @@ pub(super) fn apply(s: &Setup, i: usize, f: &Fighter, channels: &rig::Sampled) -
     // Motion targets are exported on the common skeleton. The original
     // recovery pass works on this fighter's skeleton (the saved pose's
     // shoulder and limb offsets already belong to this character).
-    let skeleton = s.fighters[i].skeleton;
-    let current = rig::pose_sampled(skeleton, channels);
     let mut v = *channels;
     let root_inverse = Mat4::from_cols_array(&current.nodes[0]).inverse();
     for (node, channel) in v.iter_mut().enumerate().skip(40) {
@@ -86,22 +84,22 @@ pub(super) fn apply(s: &Setup, i: usize, f: &Fighter, channels: &rig::Sampled) -
     for (node, scalar) in [13, 21].into_iter().zip(pose.scalars) {
         v[node].0[0] += (scalar - v[node].0[0]) * w;
     }
-    Some(pose_character(skeleton, &v))
+    Some(v)
 }
 
-// Solve the blended targets on the character's own bone lengths. This is
-// the same two-bone IK used by the motion rig, without its common-skeleton
-// retarget pass: applying that pass twice shifts the hands during recovery.
-fn pose_character(skeleton: usize, v: &rig::Sampled) -> rig::Posed {
+// Solve the blended targets on the character's own bone lengths
+// (mot_recalc_main_loop 0x2a68d0). This is the same two-bone IK used by the
+// motion rig, without its common-skeleton retarget pass: applying that pass
+// twice shifts the hands during recovery.
+pub(super) fn solve(skeleton: usize, origin: Mat4, limbs: &Limbs) -> rig::Posed {
     let d = &rig::SKELETON_T[skeleton.min(rig::SKELETON_T.len() - 1)];
     let mut p = [Mat4::IDENTITY; 47];
-    let rotation = |n: usize| Mat4::from_cols_array(&rig::euler(v[n].1));
+    let rotation = |n: usize| limbs.turns[n];
     let offset = |n: usize| Mat4::from_translation(Vec3::from(d[n]));
-    p[0] = Mat4::from_translation(Vec3::from(v[0].0)) * rotation(0);
-    p[46] = p[0] * Mat4::from_translation(Vec3::from(v[46].0));
-    p[1] = p[46] * rotation(1);
-    let root = p[0];
-    let target = |n: usize| root.transform_point3(Vec3::from(v[n].0));
+    p[0] = origin;
+    p[1] = limbs.hips;
+    p[46] = Mat4 { w_axis: limbs.hips.w_axis, ..origin };
+    let target = |n: usize| limbs.targets[n - 40];
     let aim = |v: Vec3| Mat4::from_rotation_z(libm::atan2f(v.y, v.x)) * Mat4::from_rotation_y(libm::atan2f(-v.z, libm::sqrtf(v.x * v.x + v.y * v.y)));
     let cosine = |a: f32, b: f32, c: f32| if a * b <= 1e-12 { 1.0 } else { ((a * a + b * b - c * c) / (2.0 * a * b)).clamp(-1.0, 1.0) };
     let ik = |p: &mut [Mat4; 47], parent: usize, upper: usize, lower: usize, end: usize, sign: f32| {

@@ -836,7 +836,7 @@ fn draw_loading(p: &Painter, picture: Option<&Texture>, ticks: u32) {
     p.rect_filled(p.screen, 0.0, Color32::BLACK);
     let v = art::fit(p.screen);
     let at = |x: f32, y: f32| pos2(v.left() + v.width() * x / 512.0, v.top() + v.height() * y / 480.0);
-    let alpha = (ticks.saturating_sub(60) * 8).min(255) as u8;
+    let alpha = (ticks.saturating_sub(48) * 8).min(255) as u8;
     if let Some(t) = picture.filter(|_| alpha > 0) {
         p.image(t.id(), Rect::from_min_max(at(248.0, 360.0), at(504.0, 424.0)), art::WHOLE, Color32::from_white_alpha(alpha));
     }

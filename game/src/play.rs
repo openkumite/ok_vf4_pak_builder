@@ -107,6 +107,8 @@ pub struct Play {
     blocked: [u16; 2],
     before: [u16; 2],
     versus: bool,
+    /// Who enters before the next fight: not the winner of Arcade's last one.
+    enter: [bool; 2],
     vs_session: vf4::versus::Versus,
     vs_profiles: [usize; 2],
     arcade: Option<vf4::arcade::Arcade>,
@@ -140,6 +142,7 @@ impl Play {
             blocked: [0; 2],
             before: [0; 2],
             versus: false,
+            enter: [true; 2],
             vs_session: Default::default(),
             vs_profiles: [0, 1],
             arcade: None,
@@ -173,10 +176,10 @@ impl Play {
         };
         let difficulty = arg(&self.args, "--difficulty").map(|s| s.parse()).transpose()?.unwrap_or(2);
         self.arcade = Some(vf4::arcade::Arcade::new(&self.json("gameplay/arcade.json")?, &vf4::manifest(&self.root)?, &self.json("gameplay/stages.json")?, player, course, difficulty)?);
-        self.start_arcade_bout()
+        self.start_arcade_bout([true; 2])
     }
 
-    fn start_arcade_bout(&mut self) -> Result<()> {
+    fn start_arcade_bout(&mut self, enter: [bool; 2]) -> Result<()> {
         let a = self.arcade.as_mut().context("Arcade not started")?;
         let b = a.bout().context("Arcade has no next fight")?;
         let time = arg(&self.args, "--round-time").unwrap_or_else(|| "30".into());
@@ -188,6 +191,7 @@ impl Play {
         note!("Arcade course {} fight {}: {} vs {} on {}, CPU rank {}", a.course, a.chapter() + 1, a.player, b.opponent, b.stage, b.rank);
         a.begin_bout();
         self.start_fight(args);
+        self.enter = enter;
         Ok(())
     }
 
@@ -197,6 +201,7 @@ impl Play {
 
     fn load_fight(&mut self, args: Vec<String>, training: Option<vf4::training::Training>) {
         self.pause = Default::default();
+        self.enter = [true; 2];
         self.vs_session.rematch();
         // (the previous fight goes first: a character select must not keep two sets of models)
         self.scene = None;
@@ -206,6 +211,10 @@ impl Play {
     fn load(&mut self, r: &Renderer, args: Vec<String>, training: Option<vf4::training::Training>) -> Result<()> {
         self.fight_args = args;
         let mut scene = Scene::load(r, &self.root, &self.fight_args)?;
+        if self.arcade.is_some() || self.fight_args.iter().any(|a| a == "--vs") {
+            scene.fight.enter(&scene.setup, self.enter, self.ticks);
+            scene.aim(true);
+        }
         if training.is_some() {
             scene.training = training;
         }
@@ -544,7 +553,7 @@ impl Play {
                     if let Some(a) = self.arcade.as_mut() {
                         a.retry();
                     }
-                    return self.start_arcade_bout();
+                    return self.start_arcade_bout([true, false]);
                 }
                 Some(State::Cleared | State::GameOver) => {
                     self.leave_fight();
@@ -553,7 +562,11 @@ impl Play {
                 _ => {}
             }
         }
-        if matches!(key, Key::Start | Key::Back) {
+        if key == Key::Start
+            && let Some(e) = self.scene.as_mut().and_then(|s| s.fight.entrance.as_mut())
+        {
+            e.skip();
+        } else if matches!(key, Key::Start | Key::Back) {
             self.stop();
         }
         Ok(())
@@ -736,7 +749,7 @@ impl Play {
             }
         }
         if self.arcade.as_ref().is_some_and(|a| a.state() == State::NextBout) {
-            self.start_arcade_bout()?;
+            self.start_arcade_bout([false, true])?;
         }
         Ok(())
     }

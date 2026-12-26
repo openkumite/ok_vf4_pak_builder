@@ -238,10 +238,10 @@ impl Hud {
         // the round messages (gameplay/hud.json's `messages`: Console_Message_Request_TBL's letters on DSP_MESSAGE, each a
         // layout frame centred at its place; console_round_disp: Round and the round's digit from the intro's timer 149,
         // Ready from 60; the judge (K.O. 1, time over 3, draw 0) for the K.O.'s 2.7 s in the fight camera, sub mode 12)
-        // shortcut: the intro's timer from our Ready phase (100 frames for its 149); effect_1's rotation not drawn
+        // shortcut: effect_1's rotation not drawn
         let shown: Vec<(usize, i32)> = match fight.phase {
             Phase::Ready => {
-                let t = 149 - fight.pt * 149 / 100;
+                let t = vf4::fight::READY - 1 - fight.pt;
                 let mut v = vec![(17, 149 - t), (18 + (fight.round as usize) % 10, 149 - t)];
                 if t < 60 {
                     v.push((33, 60 - t));

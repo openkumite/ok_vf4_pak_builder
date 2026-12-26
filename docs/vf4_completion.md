@@ -1099,8 +1099,9 @@ as skipped coverage, not as evidence that a feature works.
   corner interactions. Record frame, damage, position, and recovery differences.
 - [ ] CPU: the original's decisions are ported and checked against recorded fights; missing are its memory of the player's strings,
   and Quest NPC characteristics.
-- [ ] Round/match flow: intro, calls, clock, KO/time-up/draw, replay, win poses,
-  camera, retry/continue, and transitions.
+- [ ] Round/match flow: calls, clock, KO/time-up/draw, replay, win poses,
+  camera, retry/continue, and transitions. The arena flight and the entrances
+  before the first round are in (`rules/fight/entrance.rs`).
 - [ ] Front end: original title/attract sequence, menu tree, character/costume
   and stage selection, pause, options, controller configuration, and results.
 - [ ] Arcade: all four courses, progression, Dural, continues, ending and records.

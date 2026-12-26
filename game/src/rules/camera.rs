@@ -6,6 +6,7 @@
 //! 20 frames; authored throw and winner shots use exported curves. Full K.O./replay direction remains incomplete.
 
 use crate::rules as vf4;
+use crate::rules::fight::Stage;
 use glam::Vec3;
 use libm::{atan2f, cosf, fabsf, sinf, sqrtf};
 
@@ -197,6 +198,9 @@ impl Camera {
     }
 }
 
+/// Eye, target, roll (radians) and field of view (degrees).
+pub type Shot = (Vec3, Vec3, f32, f32);
+
 /// Authored winner camera data exported from Evolution's executable.
 #[derive(Default, serde::Deserialize)]
 pub struct Cameras {
@@ -206,6 +210,12 @@ pub struct Cameras {
     cameras: Vec<Track>,
     #[serde(default)]
     throws: Vec<Track>,
+    /// stage_sicam_tbl: the flights over the arenas, in the world's frame.
+    #[serde(default)]
+    flights: Vec<Track>,
+    /// The VF4 arenas' own versions of some of `cameras`.
+    #[serde(default)]
+    old_cameras: std::collections::HashMap<i16, Track>,
 }
 
 #[derive(serde::Deserialize)]
@@ -255,11 +265,11 @@ impl Cameras {
         let path = root.join("gameplay/cameras.json");
         let Ok(bytes) = kumite_fs::read(&path) else { return Ok(Self::default()) };
         let data: Self = serde_json::from_slice(&bytes)?;
-        for t in data.cameras.iter().chain(&data.throws) {
+        for t in data.cameras.iter().chain(&data.throws).chain(&data.flights).chain(data.old_cameras.values()) {
             anyhow::ensure!(t.start.is_finite() && t.end.is_finite() && t.start >= 0.0 && t.end >= t.start, "invalid camera duration");
             for c in &t.channels {
                 anyhow::ensure!(c.default.is_finite() && c.keys.iter().flatten().all(|v| v.is_finite()), "invalid camera key");
-                anyhow::ensure!(c.keys.windows(2).all(|p| p[1][0] > p[0][0]), "unordered camera keys");
+                anyhow::ensure!(c.keys.windows(2).all(|p| p[1][0] >= p[0][0]), "unordered camera keys");
             }
         }
         Ok(data)
@@ -267,20 +277,44 @@ impl Cameras {
 
     /// calc_si_camera's winner branch: curves in the model's anchor frame,
     /// mirrored before the world transform. Return roll separately for rendering.
-    pub fn winner(&self, character: usize, motion: u32, frame: f32, model: glam::Mat4, mirror: bool) -> Option<(Vec3, Vec3, f32, f32)> {
+    pub fn winner(&self, character: usize, motion: u32, frame: f32, model: glam::Mat4, mirror: bool, stage: &Stage) -> Option<Shot> {
         let pose = self.winners.get(character)?.iter().find(|p| p.motion == motion)?;
-        self.sample_pose(pose, frame, model, mirror)
+        self.sample_pose(pose, frame, model, mirror, stage)
     }
 
     /// The entrance table uses the same authored model-relative camera curves.
-    pub fn intro(&self, character: usize, motion: u32, frame: f32, model: glam::Mat4, mirror: bool) -> Option<(Vec3, Vec3, f32, f32)> {
-        let pose = self.intros.get(character)?.iter().find(|p| p.motion == motion)?;
-        self.sample_pose(pose, frame, model, mirror)
+    pub fn intro(&self, character: usize, pick: usize, frame: f32, model: glam::Mat4, mirror: bool, stage: &Stage) -> Option<Shot> {
+        self.sample_pose(self.intros.get(character)?.get(pick)?, frame, model, mirror, stage)
     }
 
-    fn sample_pose(&self, pose: &WinnerPose, frame: f32, model: glam::Mat4, mirror: bool) -> Option<(Vec3, Vec3, f32, f32)> {
-        let track = self.cameras.get(usize::try_from(pose.camera).ok()?)?;
-        Self::sample_track(track, frame, model, mirror)
+    /// Whether entrance `pick` is filmed from the other side (camera flag 0x100: rob_ap_normal_func_init 0x2c5760).
+    pub fn intro_turned(&self, character: usize, pick: usize) -> bool {
+        self.intros.get(character).and_then(|p| p.get(pick)).and_then(|p| self.cameras.get(usize::try_from(p.camera).ok()?)).is_some_and(|t| t.flags & 0x100 != 0)
+    }
+
+    /// Flight `index` over the arena, `frame` frames in.
+    pub fn flight(&self, index: usize, frame: f32) -> Option<Shot> {
+        Self::sample_track(self.flights.get(index)?, frame, glam::Mat4::IDENTITY, false)
+    }
+
+    pub fn has_flight(&self, index: usize) -> bool {
+        index < self.flights.len()
+    }
+
+    fn sample_pose(&self, pose: &WinnerPose, frame: f32, model: glam::Mat4, mirror: bool, stage: &Stage) -> Option<Shot> {
+        let track = self.old_cameras.get(&pose.camera).filter(|_| stage.index >= 33).or_else(|| self.cameras.get(usize::try_from(pose.camera).ok()?))?;
+        let (mut eye, target, roll, fov) = Self::sample_track(track, frame, model, mirror)?;
+        // calc_si_camera 0x215080: the lowest eye over each arena's floor
+        let above = match stage.index {
+            2 | 35 => 0.4,
+            16 | 40 => 0.45,
+            17 | 41 => 0.25,
+            6 => 0.5,
+            22 | 45 => 0.3,
+            _ => 0.0,
+        };
+        eye.y = eye.y.max(stage.floor_y + above);
+        Some((eye, target, roll, fov))
     }
 
     /// pp_si_camera bank 1 uses paired entries in nagerare_sicam_tbl.

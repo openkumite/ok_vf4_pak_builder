@@ -3,7 +3,7 @@
 //! once: `--player AKI --opponent LAU --stage ARE`, `--training`, `--command-training`, `--cpu`, `--vs`; `--p1 SCRIPT`,
 //! `--p2 SCRIPT` (`r*30,p,n*40`: l r u d g p k n held for so many frames); `--trace` logs every frame as JSON; or it
 //! shows `--menu PATH` (`main`, `Training/Free`) or `--title`.
-use crate::front::{arg, stream_music, stream_track, Loader, Scene};
+use crate::front::{arg, melee::Four, stream_music, stream_track, Loaded, Loader, Scene};
 use crate::gpu::{Camera, Renderer};
 use crate::menu::{Front, Selection};
 use crate::rules::{self as vf4, fight::Buttons, menu::ROSTER};
@@ -14,6 +14,8 @@ use kumite_sdk::ui::{pos2, Align2, Color32, FontId, Painter, Rect, Texture};
 use kumite_sdk::{button, Input, Key};
 use ok_pak_assets::sound::{Sound, Track};
 use std::path::{Path, PathBuf};
+
+mod party;
 
 fn play_music(track: Option<&Track>) {
     let path = track.map(|t| t.file.to_string_lossy().into_owned());
@@ -99,15 +101,17 @@ pub struct Play {
     loading_since: u32,
     /// Ticks until its next step: the picture sets it to none.
     waits: u32,
-    scene: Option<Scene>,
+    scene: Option<Box<Scene>>,
+    /// A match of four, in the scene's place.
+    four: Option<Box<Four>>,
     fight_args: Vec<String>,
     scripts: [Vec<Buttons>; 2],
     /// Ticks since the start, and since the fight's.
     ticks: u32,
     steps: usize,
     /// The pads' buttons held since a menu: they do nothing in the fight until pressed again.
-    blocked: [u16; 2],
-    before: [u16; 2],
+    blocked: [u16; 4],
+    before: [u16; 4],
     versus: bool,
     /// Who enters before the next fight: not the winner of Arcade's last one.
     enter: [bool; 2],
@@ -115,6 +119,8 @@ pub struct Play {
     vs_profiles: [usize; 2],
     arcade: Option<vf4::arcade::Arcade>,
     pause: vf4::pause::Pause,
+    /// Four at this computer, or online: it has the pads, not the menus.
+    party: Option<Box<party::Party>>,
 }
 
 impl Play {
@@ -124,7 +130,7 @@ impl Play {
         if let Some(path) = arg(args, "--menu").filter(|p| p != "main") {
             menu.select_path(&path)?;
         }
-        let run = (has("--frames") || has("--shot")) && !has("--pads");
+        let run = (has("--frames") || has("--shot")) && !has("--pads") && !has("--online");
         let still = run && (has("--menu") || has("--title"));
         let mut play = Self {
             root: root.to_path_buf(),
@@ -139,22 +145,27 @@ impl Play {
             loading_picture: art::texture(&root.join("ui/scroll/nowloading2.png"), |_| {}),
             waits: 0,
             scene: None,
+            four: None,
             fight_args: Vec::new(),
             scripts: ["--p1", "--p2"].map(|n| arg(args, n).map(|s| script(&s)).unwrap_or_default()),
             ticks: 0,
             steps: 0,
-            blocked: [0; 2],
-            before: [0; 2],
+            blocked: [0; 4],
+            before: [0; 4],
             versus: false,
             enter: [true; 2],
             vs_session: Default::default(),
             vs_profiles: [0, 1],
             arcade: None,
             pause: Default::default(),
+            party: None,
         };
         if run && !still {
             play.start_fight(args.to_vec());
             play.waits = 0;
+        } else if has("--online") {
+            play.open_menu();
+            play.open_online()?;
         } else if !has("--menu") {
             play.open_title();
         }
@@ -208,7 +219,7 @@ impl Play {
         self.enter = [true; 2];
         self.vs_session.rematch();
         // (the previous fight goes first: a character select must not keep two sets of models)
-        self.scene = None;
+        (self.scene, self.four) = (None, None);
         self.fight_args = args;
         (self.loading, self.waits, self.loading_since) = (Some((None, training)), 2, self.ticks);
     }
@@ -220,9 +231,9 @@ impl Play {
             *loader = Some(Loader::new(&self.fight_args)?);
         }
         let Some(loader) = loader else { return Ok(()) };
-        let mut scene = loop {
+        let loaded = loop {
             match loader.step(r, &self.root)? {
-                Some(scene) => break scene,
+                Some(loaded) => break loaded,
                 None if self.run => {}
                 None => {
                     self.waits = 2;
@@ -232,8 +243,19 @@ impl Play {
         };
         let training = training.take();
         self.loading = None;
-        if self.arcade.is_some() || self.fight_args.iter().any(|a| a == "--vs") {
-            scene.fight.enter(&scene.setup, self.enter, self.ticks);
+        self.versus = self.fight_args.iter().any(|a| a == "--vs");
+        let mut scene = match loaded {
+            Loaded::Two(scene) => scene,
+            Loaded::Four(four) => {
+                play_music(four.music.as_ref());
+                self.four = Some(four);
+                self.begin();
+                return Ok(());
+            }
+        };
+        if self.arcade.is_some() || self.versus {
+            let seed = arg(&self.fight_args, "--seed").map(|s| s.parse()).transpose().context("--seed needs a number")?.unwrap_or(self.ticks);
+            scene.fight.enter(&scene.setup, self.enter, seed);
             scene.aim(true);
         }
         if training.is_some() {
@@ -241,20 +263,24 @@ impl Play {
         }
         play_music(scene.music.as_ref());
         self.scene = Some(scene);
-        self.versus = self.fight_args.iter().any(|a| a == "--vs");
+        self.begin();
+        Ok(())
+    }
+
+    /// The loaded match takes the pads.
+    fn begin(&mut self) {
         kumite_sdk::share_keyboard(self.versus);
         kumite_sdk::release_keys();
         self.menu_active = false;
         // (the character select stays in the picture until here)
         self.menu.selection = None;
         self.steps = 0;
-        Ok(())
     }
 
     fn leave_fight(&mut self) {
         self.pause = Default::default();
         self.vs_session = Default::default();
-        self.scene = None;
+        (self.scene, self.four) = (None, None);
         self.arcade = None;
         self.open_menu();
     }
@@ -306,7 +332,7 @@ impl Play {
 
     /// A menu has the pads, not the fight.
     fn choosing(&self) -> bool {
-        self.scene.is_none()
+        (self.scene.is_none() && self.four.is_none())
             || self.pause.active()
             || self.training_active()
             || self.vs_session.showing_result
@@ -505,6 +531,11 @@ impl Play {
         if !front.main_ready(y != 0) {
             return Ok(());
         }
+        if key == Key::Right && front.menu.current().action == Some(6) {
+            cue(front.menu_sound("confirm"));
+            self.open_party();
+            return Ok(());
+        }
         let before = (front.menu.current().name.clone(), front.menu.current().title);
         front.notice = None;
         let action = if back(key) {
@@ -644,6 +675,7 @@ impl Play {
             match self.load(r) {
                 Err(e) if !self.run => {
                     self.loading = None;
+                    self.party = None;
                     self.refused(&e);
                     self.open_menu();
                     self.menu.selection = None;
@@ -651,7 +683,10 @@ impl Play {
                 done => done?,
             }
         }
-        let mut pads = [input.pads[0], input.pads[1]];
+        if self.party.is_some() {
+            return self.party_tick(input);
+        }
+        let mut pads = input.pads;
         if self.loading.is_none() {
             for &(side, key) in input.keys.iter().filter(|(side, _)| *side < 2) {
                 let was = self.choosing();
@@ -676,12 +711,7 @@ impl Play {
         }
         self.before = pads;
         let choosing = self.choosing() || self.loading.is_some();
-        for (pad, blocked) in pads.iter_mut().zip(&mut self.blocked) {
-            // (a direction held on is the player's: only the buttons wait)
-            let held = *pad & !(button::UP | button::DOWN | button::LEFT | button::RIGHT);
-            *blocked = if choosing { held } else { *blocked & held };
-            *pad &= !*blocked;
-        }
+        self.block(&mut pads, choosing);
         if self.loading.is_some() {
             return Ok(());
         }
@@ -689,10 +719,22 @@ impl Play {
             self.title_tick();
         } else if self.menu_active {
             self.menu_tick();
+        } else if self.four.is_some() {
+            self.four_tick(pads.map(buttons));
         } else if self.scene.is_some() {
-            self.fight_tick(pads.map(buttons))?;
+            self.fight_tick([pads[0], pads[1]].map(buttons))?;
         }
         Ok(())
+    }
+
+    /// What a menu's (`choosing`) buttons still held do not do in the fight.
+    fn block(&mut self, pads: &mut [u16; 4], choosing: bool) {
+        for (pad, blocked) in pads.iter_mut().zip(&mut self.blocked) {
+            // (a direction held on is the player's: only the buttons wait)
+            let held = *pad & !(button::UP | button::DOWN | button::LEFT | button::RIGHT);
+            *blocked = if choosing { held } else { *blocked & held };
+            *pad &= !*blocked;
+        }
     }
 
     fn title_tick(&mut self) {
@@ -733,6 +775,12 @@ impl Play {
         {
             self.refused(&e);
         }
+    }
+
+    fn four_tick(&mut self, pads: [Buttons; 4]) {
+        let Some(four) = self.four.as_mut().filter(|_| !self.pause.active()) else { return };
+        four.step(pads);
+        four.sounds.iter().for_each(play_sound);
     }
 
     fn fight_tick(&mut self, pads: [Buttons; 2]) -> Result<()> {
@@ -805,18 +853,27 @@ impl Play {
             r.render_with(&nothing, &[], &[], &[], None, &[], None)?;
             draw_loading(&p, self.loading_picture.as_ref(), self.ticks.wrapping_sub(self.loading_since));
             self.waits = 0;
+        } else if self.party.is_some() && self.scene.is_none() && self.four.is_none() {
+            r.render_with(&nothing, &[], &[], &[], None, &[], None)?;
+            self.draw_party(&p);
         } else if let Some(title) = &self.title {
             r.render_with(&nothing, &[], &[], &[], None, &[], None)?;
             title.draw(&p);
         } else if self.menu_active {
             r.render_with(&nothing, &[], &[], &[], None, &[], None)?;
             self.menu.draw(&p);
+        } else if let Some(four) = &mut self.four {
+            four.draw(r)?;
+            four.overlay(&p, self.party.as_ref().map_or_else(|| ["1P", "2P", "3P", "4P"].map(String::from), |p| p.names()));
+            self.draw_party(&p);
         } else if let Some(s) = &mut self.scene {
             let training = s.training.as_ref();
             let show = !self.vs_session.showing_result && !training.is_some_and(|t| t.active());
             s.draw(r)?;
             s.overlay(&p, show);
             if self.run {
+            } else if self.party.is_some() {
+                self.draw_party(&p);
             } else if self.vs_session.showing_result {
                 self.menu.draw_vs_result(&p, &self.vs_session);
             } else if let Some(training) = &s.training {

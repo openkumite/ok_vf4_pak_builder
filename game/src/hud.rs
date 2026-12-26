@@ -4,6 +4,7 @@
 
 use crate::art;
 use crate::rules as vf4;
+use crate::rules::fight::melee::{Melee, Rule};
 use crate::rules::fight::{Fight, Phase, MAX_HP};
 use kumite_sdk::ui::{pos2, vec2, Color32, Painter, Rect, Texture};
 use std::collections::HashMap;
@@ -59,6 +60,43 @@ struct TrainingCount {
     last_damage: u64,
 }
 
+/// What the console shows of a match of two or of four.
+pub struct Board {
+    /// Each fighter's health, combo taken, rounds won and drinks.
+    pub fighters: Vec<(i32, i32, u32, u8)>,
+    pub time: i32,
+    pub phase: Phase,
+    pub pt: i32,
+    pub round: u32,
+    pub judge: usize,
+    /// Two against two: their rounds are the team's.
+    pub teams: bool,
+}
+
+impl From<&Fight> for Board {
+    fn from(f: &Fight) -> Self {
+        Self { fighters: f.f.iter().map(|f| (f.hp, f.combo, f.wins, f.drinks)).collect(), time: f.time, phase: f.phase, pt: f.pt, round: f.round, judge: f.judge(), teams: false }
+    }
+}
+
+impl From<&Melee> for Board {
+    fn from(m: &Melee) -> Self {
+        Self { fighters: m.f.iter().map(|f| (f.hp, f.combo, f.wins, f.drinks)).collect(), time: m.time, phase: m.phase, pt: m.pt, round: m.round, judge: m.verdict, teams: m.rule == Rule::Teams }
+    }
+}
+
+/// The colours of four players, by seat.
+pub const SEAT_COLOURS: [Color32; 4] = [Color32::from_rgb(255, 92, 92), Color32::from_rgb(255, 190, 70), Color32::from_rgb(96, 170, 255), Color32::from_rgb(110, 225, 130)];
+
+/// Seat `i`'s side of the console and how far its row stands below the original's: of four, two a side.
+fn row(seats: usize, i: usize) -> (usize, f32) {
+    if seats == 2 {
+        (i, 0.0)
+    } else {
+        (i / 2, (i % 2) as f32 * 58.0)
+    }
+}
+
 pub struct Hud {
     pub arcade: Option<vf4::arcade::State>,
     /// The wide HUD (OpenKumite's): each side's half out to the window's edges, the middle kept.
@@ -69,10 +107,10 @@ pub struct Hud {
     /// gameplay/hud.json (the converter's reading of the console and message code)
     hud: serde_json::Value,
     training: Option<TrainingCount>,
-    trail: [Trail; 2],
+    trail: Vec<Trail>,
     /// each fighter's `face_ofs` 0x54fea0 frame (by character id)
-    faces: [usize; 2],
-    char_ids: [usize; 2],
+    faces: Vec<usize>,
+    char_ids: Vec<usize>,
     tex: HashMap<String, Option<Texture>>,
 }
 
@@ -92,25 +130,29 @@ const MATCH_MAX: usize = 2;
 
 impl Hud {
     /// The HUD of `root`'s pack (None without its ui/dsp_ingame_1evo.json); `training`: Training FREE's.
-    pub fn load(root: &Path, char_ids: [usize; 2], training: bool) -> Option<Self> {
+    pub fn load(root: &Path, char_ids: &[usize], training: bool) -> Option<Self> {
         let ingame = kumite_fs::read(&root.join("ui/dsp_ingame_1evo.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
         if ingame.is_none() {
             crate::note!("no ui/dsp_ingame_1evo.json in the pack: no HUD");
         }
         let message = kumite_fs::read(&root.join("ui/dsp_message.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let hud = kumite_fs::read(&root.join("gameplay/hud.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let faces = char_ids.map(|c| FACE_OFS.get(c).copied().unwrap_or(0));
+        let faces = char_ids.iter().map(|&c| FACE_OFS.get(c).copied().unwrap_or(0)).collect();
         let last = MAX_HP as f32;
-        let trail = [Trail { last, ..Default::default() }; 2];
+        let trail = vec![Trail { last, ..Default::default() }; char_ids.len()];
         let training = training.then(TrainingCount::default);
-        Some(Self { root: root.to_path_buf(), ingame: ingame?, message, hud, training, trail, faces, char_ids, tex: HashMap::new(), arcade: None, wide: true })
+        Some(Self { root: root.to_path_buf(), ingame: ingame?, message, hud, training, trail, faces, char_ids: char_ids.to_vec(), tex: HashMap::new(), arcade: None, wide: true })
     }
 
     /// One frame of the trails (DrawEnergy's first loops; it runs once a frame).
-    pub fn step(&mut self, fight: &Fight) {
-        for (t, f) in self.trail.iter_mut().zip(&fight.f) {
-            t.step(f.hp as f32, f.combo);
+    pub fn step_board(&mut self, board: &Board) {
+        for (t, &(hp, combo, ..)) in self.trail.iter_mut().zip(&board.fighters) {
+            t.step(hp as f32, combo);
         }
+    }
+
+    pub fn step(&mut self, fight: &Fight) {
+        self.step_board(&fight.into());
         if let Some(c) = &mut self.training {
             let d = &fight.f[1];
             c.damage = d.combo_damage;
@@ -143,7 +185,16 @@ impl Hud {
 
     /// Draw the HUD over the 4:3 picture `screen` of the window.
     pub fn draw(&mut self, p: &Painter, fight: &Fight) {
-        self.draw_drinks(p, fight, false);
+        self.draw_board(p, &fight.into(), Some(fight));
+    }
+
+    pub fn draw_four(&mut self, p: &Painter, melee: &Melee) {
+        self.draw_board(p, &melee.into(), None);
+    }
+
+    fn draw_board(&mut self, p: &Painter, board: &Board, fight: Option<&Fight>) {
+        self.draw_drinks(p, board, false);
+        let seats = board.fighters.len();
         let screen = art::fit(p.screen);
         let at = |x: f32, y: f32| pos2(screen.left() + x * screen.width() / 512.0, screen.top() + y * screen.height() / 448.0);
         // (the wide HUD: a cel moved out by its middle's side; the round messages stay whole)
@@ -168,7 +219,7 @@ impl Hud {
                 Color32::from_white_alpha((alpha * 255.0) as u8),
             );
         };
-        if let Some(c) = self.training {
+        if let (Some(c), Some(fight)) = (self.training, fight) {
             self.draw_training(&mut put, fight, c);
             return;
         }
@@ -180,13 +231,14 @@ impl Hud {
         // the life bars: sprites of 1-texel columns of gam_con_black / gam_con_bar (black, green 0, red 8, white 16),
         // 200 pixels for full health; 1P's right-aligned at 224, 2P's from 290 (DrawEnergy, VF4 gauge)
         let (black, bar) = ("ui/dsp_ingame_1evo/gam_con_black.png", "ui/dsp_ingame_1evo/gam_con_bar.png");
-        for (i, f) in fight.f.iter().enumerate() {
+        for (seat, &(hp, ..)) in board.fighters.iter().enumerate() {
             let px = |v: f32| (200.0 * v / MAX_HP as f32) as i32 as f32;
-            let life = if f.hp == 1 { px(1.0).max(1.0) } else { px(f.hp as f32) };
-            let t = self.trail[i];
+            let life = if hp == 1 { px(1.0).max(1.0) } else { px(hp as f32) };
+            let t = self.trail[seat];
             let (hit, combo) = (px(t.hit), px(t.combo));
-            let (top, bottom) = (38.0, 51.0);
-            put(self, black, [0.0, 0.0, 1.0, 13.0], if i == 0 { [22.0, 36.0, 224.0, 51.0] } else { [291.0, 36.0, 493.0, 51.0] }, 1.0);
+            let (i, dy) = row(seats, seat);
+            let (top, bottom) = (38.0 + dy, 51.0 + dy);
+            put(self, black, [0.0, 0.0, 1.0, 13.0], if i == 0 { [22.0, top - 2.0, 224.0, bottom] } else { [291.0, top - 2.0, 493.0, bottom] }, 1.0);
             let fade = 1.0 - 0.7 * t.since as f32 / 30.0;
             if i == 0 {
                 let left = 222.0 - life;
@@ -206,8 +258,22 @@ impl Hud {
         frame(self, &mut put, 1, 0, (256.0, 224.0), 1.0);
         frame(self, &mut put, 1, 2, (32.0, 32.0), 21.0);
         frame(self, &mut put, 1, 2, (312.0, 32.0), 21.0);
+        if seats > 2 {
+            // (the second row: the same without the timer in the middle)
+            let dy = row(seats, 1).1;
+            for (file, uv, xy) in self.cels("dsp_ingame_1evo", 1, 0, (256.0, 224.0 + dy), 1.0, |_| true) {
+                if !(100.0..412.0).contains(&xy[0]) {
+                    put(self, &file, uv, xy, 1.0);
+                }
+            }
+            frame(self, &mut put, 1, 2, (32.0, 32.0 + dy), 24.0);
+            frame(self, &mut put, 1, 2, (288.0, 32.0 + dy), 24.0);
+            if !board.teams {
+                frame(self, &mut put, 6, MATCH_MAX - 1, (256.0, 224.0 + dy), 1.0);
+            }
+        }
         // Console_InGame_Update 0x255430: game_timer's seconds big (frames 11.., red 22.. under 4 s), hundredths small
-        let t = fight.time.max(0);
+        let t = board.time.max(0);
         let (sec, cs) = (t / 60, t % 60 * 100 / 60);
         let (tens, units) = (sec / 10, sec % 10);
         let units_frame = if tens == 0 && units < 4 { units + 22 } else { units + 11 };
@@ -222,15 +288,22 @@ impl Hud {
         // cns_win_mark_disp 0x21df80: per round to win, 1P's at 207 - 15 i, 2P's at 307 + 15 i, y 68: lit (layout 8 frame 0)
         // for the rounds won, else dark (layout 6 frame 5)
         for i in 0..MATCH_MAX {
-            for (side, x) in [(0, 207.0 - 15.0 * i as f32), (1, 307.0 + 15.0 * i as f32)] {
-                let won = (fight.f[side].wins as usize) > i;
-                frame(self, &mut put, if won { 8 } else { 6 }, if won { 0 } else { 5 }, (x, 68.0), 1.0);
+            for (seat, &(_, _, wins, _)) in board.fighters.iter().enumerate() {
+                let (side, dy) = row(seats, seat);
+                if board.teams && dy > 0.0 {
+                    continue;
+                }
+                let won = (wins as usize) > i;
+                let x = if side == 0 { 207.0 - 15.0 * i as f32 } else { 307.0 + 15.0 * i as f32 };
+                frame(self, &mut put, if won { 8 } else { 6 }, if won { 0 } else { 5 }, (x, 68.0 + dy), 1.0);
             }
         }
         // (a face frame's first cel is the face: PCSX2 shows it though its flags are 0, the name cel's 1) shortcut: the
         // shown bit the game sets on it not found
-        let faces = self.faces;
-        for (l, f, c) in [(2, faces[0], (8.0, 54.0)), (3, faces[1], (392.0, 54.0))] {
+        let faces = self.faces.clone();
+        for (seat, f) in faces.into_iter().enumerate() {
+            let (side, dy) = row(seats, seat);
+            let (l, c) = [(2, (8.0, 54.0 + dy)), (3, (392.0, 54.0 + dy))][side];
             for (file, uv, xy) in self.face_cel(l, f, c).into_iter().chain(self.cels("dsp_ingame_1evo", l, f, c, 1.0, |_| true)) {
                 put(self, &file, uv, xy, 1.0);
             }
@@ -239,16 +312,16 @@ impl Hud {
         // layout frame centred at its place; console_round_disp: Round and the round's digit from the intro's timer 149,
         // Ready from 60; the judge (K.O. 1, time over 3, draw 0) for the K.O.'s 2.7 s in the fight camera, sub mode 12)
         // shortcut: effect_1's rotation not drawn
-        let shown: Vec<(usize, i32)> = match fight.phase {
+        let shown: Vec<(usize, i32)> = match board.phase {
             Phase::Ready => {
-                let t = vf4::fight::READY - 1 - fight.pt;
-                let mut v = vec![(17, 149 - t), (18 + (fight.round as usize) % 10, 149 - t)];
+                let t = vf4::fight::READY - 1 - board.pt;
+                let mut v = vec![(17, 149 - t), (18 + (board.round as usize) % 10, 149 - t)];
                 if t < 60 {
                     v.push((33, 60 - t));
                 }
                 v
             }
-            Phase::Ko if fight.pt < 162 => vec![([0, 1, 2, 3, 34][fight.judge()], fight.pt)],
+            Phase::Ko if board.pt < 162 => vec![([0, 1, 2, 3, 34][board.judge], board.pt)],
             _ => vec![],
         };
         // Continue uses the original message and numeral atlas. Its original
@@ -281,8 +354,8 @@ impl Hud {
 
     /// Console_InGame_Update 0x2561a0: gourd and earned drink count.
     /// Command Training hides Dural's counter and moves Shun's below its panel.
-    pub fn draw_drinks(&mut self, p: &Painter, fight: &Fight, command: bool) {
-        let char_ids = self.char_ids;
+    pub fn draw_drinks(&mut self, p: &Painter, board: &Board, command: bool) {
+        let char_ids = self.char_ids.clone();
         let training = self.training.is_some();
         let screen = art::fit(p.screen);
         let at = |x, y| pos2(screen.left() + x * screen.width() / 512.0, screen.top() + y * screen.height() / 448.0);
@@ -294,13 +367,19 @@ impl Hud {
             let rect = Rect::from_min_max(at(xy[0], xy[1]), at(xy[2], xy[3])).translate(vec2(side(screen, wide, (xy[0] + xy[2]) / 2.0), 0.0));
             p.image(tex.id(), rect, Rect::from_min_max(pos2(uv[0] / w, uv[1] / h), pos2(uv[2] / w, uv[3] / h)), color);
         };
-        for (side, id) in char_ids.into_iter().enumerate() {
+        for (seat, id) in char_ids.into_iter().enumerate() {
             if id != 3 && (id != 13 || command) {
                 continue;
             }
-            let (x, y) = (if side == 0 { 16.0 } else { 448.0 }, if training || command { 142.0 } else { 92.0 });
+            let (side, dy) = row(board.fighters.len(), seat);
+            let (x, y) = if board.fighters.len() > 2 {
+                // (between the face and the rounds: its row has no room below)
+                (if side == 0 { 96.0 } else { 368.0 }, 60.0 + dy)
+            } else {
+                (if side == 0 { 16.0 } else { 448.0 }, if training || command { 142.0 } else { 92.0 })
+            };
             put("ui/dsp_ingame_1evo/gam_lever.png", [112.0, 0.0, 128.0, 16.0], [x, y, x + 16.0, y + 16.0], Color32::WHITE);
-            let count = fight.f[side].drinks;
+            let count = board.fighters[seat].3;
             let mut glyphs = vec![(b'x', x + 16.0), (b'0' + count % 10, x + 40.0)];
             if count >= 10 {
                 glyphs.push((b'0' + count / 10, x + 28.0));

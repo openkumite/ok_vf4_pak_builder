@@ -4,6 +4,7 @@
 use crate::art;
 use crate::gpu::{Camera, Renderer, SkinVertex, SkinnedModel, StaticMesh, StaticVertex};
 use crate::rules as vf4;
+use crate::rules::fight::melee::{Party, Rule, SEATS};
 use crate::rules::fight::{Buttons, Fight, Setup};
 use anyhow::{Context, Result};
 use glam::{Mat4, Vec3};
@@ -17,8 +18,10 @@ mod destruction;
 mod dural;
 mod great_wall;
 mod lighting;
+pub mod melee;
 mod reflections;
 mod snow;
+mod sounds;
 mod thunder;
 
 /// One drawn part of a fighter: its mesh on the fighter's bones, its hand-shape group (`hand_l_3`...).
@@ -751,10 +754,30 @@ impl FighterModels {
     }
 }
 
+/// The camera of `shot`: its eye, target, roll and field of view.
+fn film(camera: &mut Camera, (eye, target, roll, fov): vf4::camera::Shot) {
+    // nlPerspective (0x1c74f0) at 45 degrees: 534.64 pixels a unit across, 579.41 (= 240 / tan 22.5) up (PCSX2
+    // state 16's matrix 0x64a180), its middle at XYOFFSET's (256, 240) (the GS packets: 1792, 1808), so 16
+    // lines more above it than below; the display (DISPLAY1 0x923ad0: DW 2560, MAGH 4, DH 448) shows the 512 x
+    // 448 frame 4:3 (PCSX2's picture)
+    let t = 1.0 / (fov.to_radians() / 2.0).tan();
+    let (across, up) = (534.64 / 579.41 * t * 240.0 / 256.0 / 0.75, t * 240.0 / 224.0);
+    (camera.eye, camera.target, camera.roll) = (eye, target, roll);
+    (camera.fov_y, camera.y_stretch, camera.y_shift) = (2.0 * (1.0 / across).atan(), up / across, -16.0 / 224.0);
+}
+
+/// A loaded match.
+pub enum Loaded {
+    Two(Box<Scene>),
+    Four(Box<melee::Four>),
+}
+
 /// A fight loading in steps, so that the screen lives between them.
 pub struct Loader {
     args: Vec<String>,
-    codes: [String; 2],
+    codes: Vec<String>,
+    /// Four fighters by this rule.
+    four: Option<Rule>,
     stage_code: String,
     command_demo: Option<u16>,
     command_mode: bool,
@@ -762,6 +785,7 @@ pub struct Loader {
     common: Option<(serde_json::Value, vf4::data::Common)>,
     fighters: Vec<vf4::data::Fighter>,
     setup: Option<Setup>,
+    party: Option<Party>,
     models: Option<FighterModels>,
     bodies: Vec<Body>,
     stage: Option<StageModel>,
@@ -773,8 +797,16 @@ impl Loader {
         let command_demo = arg(args, "--command-demo").map(|id| id.parse::<u16>()).transpose().context("--command-demo needs a CMTR move number")?;
         let command_mode = args.iter().any(|a| a == "--command-training") || command_demo.is_some();
         let named = |name: &str, other: &str| arg(args, name).unwrap_or_else(|| other.into()).to_uppercase();
+        let four = arg(args, "--four").map(|rule| if rule == "teams" { Rule::Teams } else { Rule::Free });
+        let codes = if four.is_some() {
+            named("--fighters", "AKI,SAR,LAU,WOL").split(',').map(str::to_owned).collect()
+        } else {
+            vec![named("--player", "AKI"), named("--opponent", if command_mode { "DUR" } else { "LAU" })]
+        };
+        anyhow::ensure!(codes.len() == if four.is_some() { SEATS } else { 2 }, "--fighters needs four names");
         Ok(Self {
-            codes: [named("--player", "AKI"), named("--opponent", if command_mode { "DUR" } else { "LAU" })],
+            codes,
+            four,
             stage_code: named("--stage", if command_mode { "TRA1" } else { "ARE" }),
             args: args.to_vec(),
             command_demo,
@@ -783,6 +815,7 @@ impl Loader {
             common: None,
             fighters: Vec::new(),
             setup: None,
+            party: None,
             models: None,
             bodies: Vec::new(),
             stage: None,
@@ -791,31 +824,46 @@ impl Loader {
     }
 
     /// The next step; the last one gives the fight.
-    pub fn step(&mut self, r: &Renderer, root: &Path) -> Result<Option<Scene>> {
+    pub fn step(&mut self, r: &Renderer, root: &Path) -> Result<Option<Loaded>> {
         const ORDER: &str = "the loading steps are in order";
+        let n = self.codes.len();
+        let models = n + 2..3 * n + 2;
         match self.step {
             0 => self.common = Some((vf4::manifest(root)?, vf4::data::Common::load(root)?)),
-            n @ 1..=2 => {
+            k if k <= n => {
                 let (manifest, common) = self.common.as_ref().context(ORDER)?;
-                let costume = usize::from(n == 2 && self.codes[0] == self.codes[1]);
-                self.fighters.push(vf4::data::Fighter::load(root, manifest, common, &self.codes[n - 1], costume)?);
+                let costume = self.codes[..k - 1].iter().filter(|c| **c == self.codes[k - 1]).count() % 2;
+                self.fighters.push(vf4::data::Fighter::load(root, manifest, common, &self.codes[k - 1], costume)?);
             }
-            3 => {
+            k if k == n + 1 => {
                 let (manifest, common) = self.common.take().context(ORDER)?;
-                let fighters = std::mem::take(&mut self.fighters).try_into().ok().context(ORDER)?;
-                self.setup = Some(vf4::setup_of(root, &manifest, common, fighters, &self.stage_code)?);
+                let fighters = std::mem::take(&mut self.fighters);
+                if self.four.is_some() {
+                    let party = vf4::party_of(root, &manifest, common, fighters.try_into().ok().context(ORDER)?, &self.stage_code)?;
+                    self.setup = Some(party.pair(0, 1).clone());
+                    self.party = Some(party);
+                } else {
+                    self.setup = Some(vf4::setup_of(root, &manifest, common, fighters.try_into().ok().context(ORDER)?, &self.stage_code)?);
+                }
             }
-            4 | 6 => self.models = Some(FighterModels::read(&self.setup.as_ref().context(ORDER)?.fighters[self.bodies.len()])?),
-            5 | 7 => {
-                let fighter = &self.setup.as_ref().context(ORDER)?.fighters[self.bodies.len()];
-                self.bodies.push(self.models.take().context(ORDER)?.upload(r, fighter));
+            k if models.contains(&k) => {
+                let i = self.bodies.len();
+                let fighter = match &self.party {
+                    Some(party) => party.data(i),
+                    None => &self.setup.as_ref().context(ORDER)?.fighters[i],
+                };
+                match self.models.take() {
+                    None => self.models = Some(FighterModels::read(fighter)?),
+                    Some(models) => self.bodies.push(models.upload(r, fighter)),
+                }
             }
-            8 => self.stage = Some(StageModel::read(root, &self.stage_code)?),
-            9 => {
+            k if k == models.end => self.stage = Some(StageModel::read(root, &self.stage_code)?),
+            k if k == models.end + 1 => {
                 let training = self.command_mode || self.args.iter().any(|a| a == "--training");
                 self.arena = Some(Arena::upload(r, root, &self.stage_code, self.setup.as_ref(), training, self.stage.take().context(ORDER)?)?);
             }
-            _ => return Scene::new(root, self).map(Some),
+            _ if self.four.is_some() => return melee::Four::new(root, self).map(|four| Some(Loaded::Four(Box::new(four)))),
+            _ => return Scene::new(root, self).map(|scene| Some(Loaded::Two(Box::new(scene)))),
         }
         self.step += 1;
         Ok(None)
@@ -823,15 +871,6 @@ impl Loader {
 }
 
 impl Scene {
-    pub fn load(r: &Renderer, root: &Path, args: &[String]) -> Result<Self> {
-        let mut loader = Loader::new(args)?;
-        loop {
-            if let Some(scene) = loader.step(r, root)? {
-                return Ok(scene);
-            }
-        }
-    }
-
     /// The fight of a loader whose parts are all there.
     fn new(root: &Path, loader: &mut Loader) -> Result<Self> {
         let (args, stage_code) = (&loader.args, &loader.stage_code);
@@ -866,7 +905,7 @@ impl Scene {
             None
         };
         let mut music = music(root, stage_code, setup.fighters[0].char_id);
-        let hud = crate::hud::Hud::load(root, [0, 1].map(|i| setup.fighters[i].char_id), training).map(|mut h| {
+        let hud = crate::hud::Hud::load(root, &[0, 1].map(|i| setup.fighters[i].char_id), training).map(|mut h| {
             h.wide = arg(args, "--hud").as_deref() != Some("original");
             h
         });
@@ -947,7 +986,12 @@ impl Scene {
         Ok(scene)
     }
 
-    pub fn step(&mut self, mut pads: [Buttons; 2]) {
+    pub fn step(&mut self, pads: [Buttons; 2]) {
+        self.advance(pads, |setup, fight, pads| fight.step(setup, pads));
+    }
+
+    /// One frame of everything, the fight's own by `run` (online: as many as it must).
+    pub fn advance(&mut self, mut pads: [Buttons; 2], run: impl FnOnce(&Setup, &mut Fight, [Buttons; 2])) {
         self.sounds.clear();
         if let Some(command) = &mut self.command {
             command.clock_tick();
@@ -985,11 +1029,7 @@ impl Scene {
         if let Some(recorded) = recorded {
             pads = recorded;
         } else if let Some(cpu) = self.cpu.as_mut().filter(|_| self.fight.entrance.is_none() && self.training.as_ref().is_none_or(|t| t.state == 3)) {
-            use crate::rules::cpu::{FWD, G};
-            let p = cpu.pad(&self.fight.seen(&self.setup, 1));
-            let (fw, bk) = (p & FWD != 0, p & 0x20 != 0);
-            let right = self.fight.toward_right(1);
-            pads[1] = Buttons { left: if right { bk } else { fw }, right: if right { fw } else { bk }, up: p & 0x80 != 0, down: p & 0x40 != 0, g: p & G != 0, p: p & 2 != 0, k: p & 4 != 0 };
+            pads[1] = Buttons::of_cpu(cpu.pad(&self.fight.seen(&self.setup, 1)), self.fight.toward_right(1));
         } else if self.cpu.is_some() && self.fight.entrance.is_some() {
             // (against the computer only the player chooses an entrance)
             pads[1] = Buttons::default();
@@ -1003,9 +1043,9 @@ impl Scene {
             pads = command.before(&self.setup, &mut self.fight, pads[0]);
         }
         let round = self.fight.round;
-        let (phase, pt) = (self.fight.phase, self.fight.pt);
-        let before = [0, 1].map(|i| (self.fight.f[i].mot.name.clone(), self.fight.f[i].mot.f));
-        self.fight.step(&self.setup, pads);
+        let clock = (self.fight.phase, self.fight.pt);
+        let before = [0, 1].map(|i| sounds::Heard::of(&self.fight.f[i]));
+        run(&self.setup, &mut self.fight, pads);
         if let Some(wall) = &mut self.great_wall {
             wall.touch(&self.setup, &self.fight);
         }
@@ -1033,8 +1073,18 @@ impl Scene {
         if let Some(training) = &mut self.training {
             training.input_history.tick(pads[usize::from(recording)], training.input_display, 11);
         }
-        self.sounds.clear();
-        self.sound_requests(phase, pt, &before);
+        let bank = sounds::Bank { root: &self.root, ids: &self.sound_ids, se: &self.se };
+        let f = &self.fight;
+        self.sounds = bank.round(clock, (f.phase, f.pt), f.round, f.judge());
+        for (i, before) in before.iter().enumerate() {
+            bank.motion(&mut self.sounds, &self.setup, &f.f[i], (i, i), before);
+        }
+        for event in &f.contacts {
+            bank.contact(&mut self.sounds, &self.setup, event, [0, 1]);
+        }
+        // A catch stops the previous attack voice before the new paired
+        // motion's frame-zero voice can start on the same mixer channel.
+        self.sounds.sort_by_key(sounds::order);
         if self.command.as_mut().is_some_and(|c| c.after(&self.fight.f[0].move_memory)) {
             if let Some(command) = &mut self.command
                 && let (Some(bank), Some(record)) = (vf4::command::bank(command.character), command.take_record_change())
@@ -1071,94 +1121,7 @@ impl Scene {
 
     /// The sound file of bank `bank`'s Sesq set / sequence (audio/se.json).
     pub fn se_file(&self, bank: &str, set: i64, seq: i64) -> Option<std::path::PathBuf> {
-        self.se["banks"][bank]["sequences"][format!("{set}_{seq}")].as_str().map(|f| self.root.join(f))
-    }
-
-    /// This step's sounds (gameplay/sounds.json, PCSX2-measured by vf4conv12): the announcer on se_system (port 0) at
-    /// the round's intro (set 1 sequences 1, 1 + the round, 11, 12) and the K.O. (sequence 16, the second K.O. 15); each
-    /// motion's timeline `sound` events (snd_req_rob_act's port 1, se_fd: sounds.json `ids`) as its frame passes them.
-    /// Hit, guard and deflection cues use the contact result and authored
-    /// overrides. Wall/landing sound coverage remain open.
-    fn sound_requests(&mut self, phase: vf4::fight::Phase, pt: i32, before: &[(String, f32); 2]) {
-        use crate::rules::fight::Phase;
-        let f = &self.fight;
-        let mut want: Vec<(String, i64, i64)> = Vec::new();
-        let sys = |seq: i64| ("SE_SYSTEM".to_string(), 1, seq);
-        if f.phase == Phase::Ready {
-            // (game_round_disp 0x22b650: at 120 and 60 of its 150 frames)
-            for (at, seq) in [(1, 1), (30, 1 + i64::from(f.round)), (90, 11)] {
-                if pt < at && f.pt >= at {
-                    want.push(sys(seq));
-                }
-            }
-        }
-        if phase == Phase::Ready && f.phase == Phase::Fight {
-            want.push(sys(12));
-        }
-        if phase == Phase::Fight && f.phase == Phase::Ko {
-            // game_judge_init 0x22a224: table 0x54b7e0, sound IDs
-            // 950, 955, 951, 960, 948 -> SE_SYSTEM 1:13..17.
-            want.push(sys(13 + f.judge() as i64));
-        }
-        let mut voices = vec![];
-        let mut voice_stops = vec![];
-        let ids = &self.sound_ids;
-        let resolve = |id: i64| -> Option<(i64, i64)> {
-            let e = if id < 3201 { &ids["ids"][id as usize] } else { &ids["added"][(id - 3201) as usize] };
-            let (a, b) = (e[0].as_i64()?, e[1].as_i64()?);
-            (0..0x7ffd).contains(&a).then_some((a, b))
-        };
-        for i in 0..2 {
-            let m = &f.f[i].mot;
-            let from = if m.name == before[i].0 { before[i].1 } else { -1.0 };
-            let Some(info) = self.setup.info(i, &m.name) else { continue };
-            for e in info.timeline.iter().filter(|e| e.kind == "sound2" && (e.frame as f32) > from && e.frame as f32 <= m.f) {
-                if let Some(voice) = character_voice(&self.root, ids, &self.se, self.setup.fighters[i].char_id, i, e.id) {
-                    voices.push(voice);
-                }
-            }
-            for e in info.timeline.iter().filter(|e| e.kind == "sound" && e.id >= 0 && (e.frame as f32) > from && e.frame as f32 <= m.f) {
-                if let Some((set, seq)) = resolve(i64::from(e.id)) {
-                    want.push(("SE_FD".into(), set, seq));
-                }
-            }
-        }
-        let characters = [0, 1].map(|i| self.setup.fighters[i].char_id);
-        for event in &f.contacts {
-            let Some(motion) = self.setup.info(event.actor, &event.motion) else { continue };
-            for cue in vf4::sound::contact_cues(event, motion, characters, ids) {
-                use crate::rules::sound::Source;
-                if let Source::Voice(side) = cue.source {
-                    if let Some(voice) = character_voice(&self.root, ids, &self.se, characters[side], side, cue.id) {
-                        voices.push(voice);
-                    }
-                    continue;
-                }
-                if let Source::VoiceStop(side) = cue.source {
-                    voice_stops.push(ok_pak_assets::sound::Sound { file: Default::default(), volume: 1.0, speed: 1.0, voice: Some(48 + side as u8), loop_at: None });
-                    continue;
-                }
-                let bank = match cue.source {
-                    Source::Shared => Some("SE_FD".to_string()),
-                    Source::Character(side) => ids["characters"][characters[side]]["se_bank"]
-                        .as_u64()
-                        .and_then(|b| ids["sound_file"][b as usize][0].as_str())
-                        .and_then(|p| Path::new(p).file_stem())
-                        .and_then(|p| p.to_str())
-                        .map(str::to_uppercase),
-                    Source::Voice(_) | Source::VoiceStop(_) => None,
-                };
-                if let (Some(bank), Some((set, seq))) = (bank, resolve(i64::from(cue.id))) {
-                    want.push((bank, set, seq));
-                }
-            }
-        }
-        self.sounds =
-            want.into_iter().filter_map(|(b, set, seq)| self.se_file(&b, set, seq)).map(|file| ok_pak_assets::sound::Sound { file, volume: 1.0, speed: 1.0, voice: None, loop_at: None }).collect();
-        // A catch stops the previous attack voice before the new paired
-        // motion's frame-zero voice can start on the same mixer channel.
-        self.sounds.extend(voice_stops);
-        self.sounds.extend(voices);
+        sounds::Bank { root: &self.root, ids: &self.sound_ids, se: &self.se }.file(bank, set, seq)
     }
 
     /// The fight camera (crate::rules::camera, calc_rob_camera's normal case) onto the renderer's.
@@ -1208,19 +1171,11 @@ impl Scene {
             }) {
                 shot = view;
             }
-            // nlPerspective (0x1c74f0) at 45 degrees: 534.64 pixels a unit across, 579.41 (= 240 / tan 22.5) up (PCSX2
-            // state 16's matrix 0x64a180), its middle at XYOFFSET's (256, 240) (the GS packets: 1792, 1808), so 16
-            // lines more above it than below; the display (DISPLAY1 0x923ad0: DW 2560, MAGH 4, DH 448) shows the 512 x
-            // 448 frame 4:3 (PCSX2's picture)
-            self.camera.roll = shot.2;
-            let t = 1.0 / (shot.3.to_radians() / 2.0).tan();
-            let (across, up) = (534.64 / 579.41 * t * 240.0 / 256.0 / 0.75, t * 240.0 / 224.0);
-            (self.camera.eye, self.camera.target) = (shot.0, shot.1);
+            film(&mut self.camera, shot);
             // (the shadows' darkening read off PCSX2's TRA1, the floor 0.8 of its lit colour under them) shortcut: the
             // colour disp_shadow_mesh 0x2b4b60 draws with is not read; take it from El3D's packets
             let around = [a, b].map(|p| Vec3::new(p.x, floor, p.z));
             self.camera.shadow = Some(crate::gpu::Shadow { toward: -self.shadow_vec.normalize_or(Vec3::NEG_Y), floor, colour: Vec3::ZERO, alpha: Some(0.2), around: Some(around) });
-            (self.camera.fov_y, self.camera.y_stretch, self.camera.y_shift) = (2.0 * (1.0 / across).atan(), up / across, -16.0 / 224.0);
         }
     }
 
@@ -1405,7 +1360,7 @@ impl Scene {
         if let (Some(command), Some(front)) = (&self.command, &mut self.command_front) {
             front.draw_command(p, command, self.count_plate);
             if matches!(command.page, vf4::command::Page::Practice | vf4::command::Page::Demo) {
-                h.draw_drinks(p, &self.fight, true);
+                h.draw_drinks(p, &(&self.fight).into(), true);
             }
         }
     }
@@ -1664,10 +1619,11 @@ mod loading_tests {
         let mut loader = Loader::new(&args)?;
         let mut steps = 1;
         let scene = loop {
-            if let Some(scene) = loader.step(&renderer, &root)? {
-                break scene;
+            match loader.step(&renderer, &root)? {
+                Some(Loaded::Two(scene)) => break scene,
+                Some(Loaded::Four(_)) => anyhow::bail!("two were asked for"),
+                None => steps += 1,
             }
-            steps += 1;
         };
         assert_eq!(steps, 11);
         // (the same fighter twice: the second one's other costume)

@@ -55,14 +55,23 @@ pub fn setup_costumes(root: &Path, dirs: [&str; 2], code: &str, costumes: [usize
     setup_of(root, &m, common, [a, b], code)
 }
 
+/// The setups of four fighters on stage `code`, from their loaded parts.
+pub fn party_of(root: &Path, m: &serde_json::Value, common: data::Common, [a, b, c, d]: [data::Fighter; 4], code: &str) -> Result<fight::melee::Party> {
+    let scripts = [&c, &d].map(|f| script(&common, f));
+    Ok(fight::melee::Party::new(setup_of(root, m, common, [a, b], code)?, [c, d], scripts))
+}
+
+/// A fighter's commands with the jumps of its motions.
+pub fn script(common: &data::Common, fighter: &data::Fighter) -> ctrl::Script {
+    let mut script = ctrl::Script::new(&fighter.ctrl);
+    script.jump_motions(common.moves.values().chain(fighter.moves.values()).filter_map(|m| m.air.map(|air| (m.id, air.land_frame))));
+    script
+}
+
 /// The fight's setup from its loaded parts.
 pub fn setup_of(root: &Path, m: &serde_json::Value, common: data::Common, [a, b]: [data::Fighter; 2], code: &str) -> Result<fight::Setup> {
     let floor_y = m["stages"].as_array().into_iter().flatten().find(|s| s["code"].as_str() == Some(code)).and_then(|s| s["floor_y"].as_f64()).context("no such stage in the pack")? as f32;
-    let scripts = [&a, &b].map(|fighter| {
-        let mut script = ctrl::Script::new(&fighter.ctrl);
-        script.jump_motions(common.moves.values().chain(fighter.moves.values()).filter_map(|m| m.air.map(|air| (m.id, air.land_frame))));
-        script
-    });
+    let scripts = [&a, &b].map(|fighter| script(&common, fighter));
     let mut stage = fight::Stage::new(&common, code, floor_y);
     // (stages.json's ring kind: a pack without it has no breakable fences)
     let stages: Option<serde_json::Value> = kumite_fs::read(&root.join("gameplay/stages.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
@@ -73,7 +82,7 @@ pub fn setup_of(root: &Path, m: &serde_json::Value, common: data::Common, [a, b]
     } else {
         stage.breakable = false;
     }
-    Ok(fight::Setup { cameras: camera::Cameras::load(root)?, common, fighters: [a, b], scripts, stage })
+    Ok(fight::Setup { cameras: camera::Cameras::load(root)?.into(), common: common.into(), fighters: [a.into(), b.into()], scripts: scripts.map(Into::into), stage: stage.into() })
 }
 
 /// Whether stage `code` (the pack's: ARE, NYC, TRA1, ...) draws its objects of display group `group` (vf4conv's

@@ -11,6 +11,9 @@ pub struct Saved {
     /// Command Training clears and fastest full-list time, keyed by CMTR bank.
     pub vf4_command: std::collections::BTreeMap<String, vf4::command::Record>,
     pub vf4_actions: Vec<vf4::training_files::ActionFile>,
+    /// Online: the nickname and the server used last.
+    pub online_name: String,
+    pub online_server: String,
 }
 
 impl Saved {

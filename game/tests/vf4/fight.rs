@@ -3495,7 +3495,7 @@ fn wolf_resistance_keeps_attack_restrictions_and_damage_limits() {
         let attack = incoming.attack.as_mut().unwrap();
         attack.hit_level = level;
         attack.damage = damage;
-        s.fighters[1].moves.insert(name.clone(), incoming);
+        std::sync::Arc::get_mut(&mut s.fighters[1]).unwrap().moves.insert(name.clone(), incoming);
         let mut fight = Fight::training(&s);
         fight.place(&s, 0.7);
         fight.f[0].hp = hp;

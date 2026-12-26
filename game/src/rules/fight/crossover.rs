@@ -19,7 +19,7 @@ impl Stage {
             let prev = at;
             at += delta.with_y(0.0);
             for wall in &self.walls {
-                at += wall.push(at, prev, radius);
+                at += wall.back(at, prev, radius);
             }
         }
         at.with_y(to.y)
@@ -48,7 +48,7 @@ impl Fight {
         Some(ok_pak_common::versus::Grab {
             low: false,
             name: f.mot.name.clone(),
-            volumes: (0..26).filter(|i| f.atk & (1 << i) != 0).map(|i| Sweep { from: f.cur[i], to: f.acur[i], radius: f.r[i] }).collect(),
+            volumes: (0..26).filter(|i| f.atk & (1 << i) != 0).map(|i| Sweep { from: f.prev[i], to: f.cur[i], radius: f.r[i] }).collect(),
         })
     }
 
@@ -105,7 +105,7 @@ impl Fight {
             }
             let mut touched = false;
             for b in body {
-                let p = wall.push(b.to, b.from, b.radius);
+                let p = wall.back(b.to, b.from, b.radius);
                 touched |= p.length_squared() > 1e-8;
                 if p.x.abs() > push.x.abs() {
                     push.x = p.x;
@@ -206,7 +206,7 @@ impl Fight {
     pub fn crossover_pair_shift(&mut self, delta: Vec3) {
         for f in &mut self.f {
             f.pos += delta;
-            for p in f.cur.iter_mut().chain(f.acur.iter_mut()) {
+            for p in &mut f.cur {
                 *p += delta;
             }
         }
@@ -216,9 +216,6 @@ impl Fight {
         let f = &mut self.f[0];
         f.pos += delta;
         for p in &mut f.cur {
-            *p += delta;
-        }
-        for p in &mut f.acur {
             *p += delta;
         }
     }
@@ -244,10 +241,6 @@ impl Fight {
         let f = &self.f[i];
         let info = s.info(i, &f.mot.name);
         let active = !f.hit_done && matches!(f.state, State::Attack | State::Throw) && info.is_some_and(|m| f.mot.f as i32 >= m.hit_start.unwrap_or(1) && (f.mot.f as i32) < m.hit_end.unwrap_or(0));
-        // Match Fight::resolve. Only the first grounded frame uses
-        // the counter pose. Later frames and airborne hits use the two
-        // displayed samples, including movement resolved by the arena.
-        let first = !f.air && info.and_then(|m| m.hit_start).is_some_and(|start| f.mot.f as i32 == start);
         let attack = info.and_then(|m| m.attack.map(|a| (m, a))).filter(|(_, a)| active && a.attr & 4 == 0 && !(8..=10).contains(&a.hit_level)).map(|(m, a)| Attack {
             name: f.mot.name.clone(),
             level: match a.hit_level {
@@ -271,13 +264,7 @@ impl Fight {
             rise: None,
             knockdown: a.flags & (0x400 | 0x800) != 0 || (a.damage >= 30 && a.flags & 0x8000 == 0),
             unblockable: a.flags & 0x10000 != 0,
-            volumes: (0..26)
-                .filter(|i| f.atk & (1 << i) != 0)
-                .map(|i| {
-                    let (from, to) = if first { (f.cur[i], f.acur[i]) } else { (f.prev[i], f.cur[i]) };
-                    Sweep { from, to, radius: f.r[i] }
-                })
-                .collect(),
+            volumes: (0..26).filter(|i| f.atk & (1 << i) != 0).map(|i| Sweep { from: f.prev[i], to: f.cur[i], radius: f.r[i] }).collect(),
         });
         View {
             position: f.pos,
@@ -298,7 +285,6 @@ impl Fight {
 
     pub fn crossover_connected(&mut self, s: &Setup, blocked: bool, counter: bool) {
         self.f[0].hit_done = true;
-        self.f[0].struck = 2;
         if let Some(info) = s.info(0, &self.f[0].mot.name).cloned() {
             self.result_recovery(0, &info, if counter { 2 } else { usize::from(!blocked) });
         }
@@ -386,10 +372,9 @@ impl Fight {
             f.launch_min = weight.1;
             f.juggle += 1;
         }
-        f.knock = 20;
         f.flash = 10;
         f.last_dmg = damage;
-        f.wall_hit = false;
+        (f.wall_armed, f.wall_wait, f.reacting) = (true, 0, true);
         // A foreign knockdown is the shared fence-breaking category.
         f.breaks = down;
     }

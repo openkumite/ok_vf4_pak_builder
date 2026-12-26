@@ -807,7 +807,7 @@ impl Vm {
         // unlike raw historical samples. A direction may start a roll on
         // the first frame, then its button selects the attack on the next.
         if self.read_at.is_none() {
-            self.branch_buttons = (b & !1) | if b & 6 != 0 { e.raw & 1 } else { e.newp & 1 };
+            self.branch_buttons = b;
         }
         if me.down {
             return (b != 0).then(|| s.entries.get(me.style).and_then(|e| e[0])).flatten().and_then(|pc| self.run(s, pc, 0x0200_0000 | b, me, opp));
@@ -1069,7 +1069,8 @@ impl Vm {
                         self.follow = Some(pc);
                         self.resume_at = val;
                         r = if req.is_some() { 1 } else { 4 };
-                    } else if self.follow == Some(pc) {
+                    } else {
+                        // (rctc_wait_coma 0x1f19e8: whatever was saved is spent)
                         self.follow = None;
                     }
                 }

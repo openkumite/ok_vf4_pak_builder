@@ -188,6 +188,15 @@ pub struct ThrowCheck {
     pub reach: f32,
 }
 
+/// pp_set_emy_dc 0x1fd480: from `frame` the opponent stays stunned for `stun` frames, if the attack's result has a bit of
+/// `mask` (0: always).
+#[derive(Clone, Debug)]
+pub struct OpponentStun {
+    pub frame: i32,
+    pub stun: i32,
+    pub mask: u32,
+}
+
 #[derive(Clone, Debug)]
 pub struct DrinkEvent {
     pub frame: i32,
@@ -311,6 +320,7 @@ pub struct Move {
     pub cameras: Vec<CameraEvent>,
     pub throw_checks: Vec<ThrowCheck>,
     pub drinks: Vec<DrinkEvent>,
+    pub opponent_stuns: Vec<OpponentStun>,
     pub branches: Vec<Branch>,
     /// Victim animation frame at which the throw's base damage lands (setup type 7).
     pub throw_damage_frame: Option<i32>,
@@ -543,6 +553,11 @@ fn load_moves(root: &Path, bank: &str, moves: &mut HashMap<String, Move>, names:
                     condition: int(e, "condition") as u8,
                     opponent: e["kind"] == "opponent_drink_loss",
                 });
+            }
+            // (paks made before the converter kept the mask: 31, "b4", and the usual mask, a hit)
+            if e["type"] == 31 {
+                let old = e["kind"] == "b4";
+                rec.opponent_stuns.push(OpponentStun { frame: int(e, "frame"), stun: int(e, if old { "u16_2" } else { "stun" }), mask: if old { 1 } else { num(&e["mask"]).unwrap_or(0) as u32 } });
             }
             if e["kind"] == "throw_check" {
                 rec.throw_checks.push(ThrowCheck {

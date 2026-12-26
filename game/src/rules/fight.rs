@@ -3042,6 +3042,11 @@ impl Fight {
         if lying && !matches!(lvl, 10 | 11 | 13) {
             return false;
         }
+        // 0x1fab90..0x1fabcc: nor one that gets up, but a rising attack in its recovery within a throw's reach.
+        let rising = victim.filter(|m| m.flags_at(d.mot.f as i32) & 0x4_0000 != 0);
+        if rising.is_some_and(|m| m.flags & 0x4000 == 0 || m.recovery_end.is_none_or(|end| (d.mot.f as i32) < end) || self.standing_throw_eligibility(s, i) == 0) {
+            return false;
+        }
         let victim_flags_a = victim.map_or(0, |m| m.flags_a_at(d.mot.f as i32));
         // rcc_attack_hit_check 0x1facf0 / 0x1fad48: Brad's authored
         // sway/duck windows reject highs even without the crouching flag.

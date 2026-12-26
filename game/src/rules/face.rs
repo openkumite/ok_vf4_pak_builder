@@ -141,7 +141,13 @@ impl Rig {
     /// once; applying the face asset's old inverse binds again distorts it.
     pub fn deltas(&self, ch: &NodeChannels, frame: f32) -> [Vec3; 31] {
         let nodes = self.nodes(ch, frame);
-        std::array::from_fn(|n| (self.basis * nodes[n] * self.corrections[n]).w_axis.truncate() - Vec3::Y * self.y_adjust)
+        let mut deltas: [Vec3; 31] = std::array::from_fn(|n| (self.basis * nodes[n] * self.corrections[n]).w_axis.truncate() - Vec3::Y * self.y_adjust);
+        // Pai's face model alone has its root (n_point_all) off the neck: the neck part (n_kubi) stays on the head.
+        if self.offsets[30] != Vec3::ZERO {
+            let neck = deltas[30];
+            deltas.iter_mut().for_each(|d| *d -= neck);
+        }
+        deltas
     }
     /// set_eye_matrix uses the left eye's authored angles for both eyeballs;
     /// c_eye_* supplies each rotation pivot. Mirroring exchanges channels.

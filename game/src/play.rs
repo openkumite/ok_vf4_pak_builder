@@ -96,6 +96,7 @@ pub struct Play {
     /// The fight being loaded, and the training to go on with.
     loading: Option<(Option<Loader>, Option<vf4::training::Training>)>,
     loading_picture: Option<Texture>,
+    loading_since: u32,
     /// Ticks until its next step: the picture sets it to none.
     waits: u32,
     scene: Option<Scene>,
@@ -134,6 +135,7 @@ impl Play {
             menu,
             menu_active: has("--menu"),
             loading: None,
+            loading_since: 0,
             loading_picture: art::texture(&root.join("ui/scroll/nowloading2.png"), |_| {}),
             waits: 0,
             scene: None,
@@ -208,7 +210,7 @@ impl Play {
         // (the previous fight goes first: a character select must not keep two sets of models)
         self.scene = None;
         self.fight_args = args;
-        (self.loading, self.waits) = (Some((None, training)), 10);
+        (self.loading, self.waits, self.loading_since) = (Some((None, training)), 2, self.ticks);
     }
 
     /// One step of the loading, for a picture between two; all of it for a command line's run.
@@ -223,7 +225,7 @@ impl Play {
                 Some(scene) => break scene,
                 None if self.run => {}
                 None => {
-                    self.waits = 10;
+                    self.waits = 2;
                     return Ok(());
                 }
             }
@@ -287,7 +289,9 @@ impl Play {
             if let (Some(code), Some(selection)) = (arg(&self.fight_args, key), &mut self.menu.selection)
                 && let Some(slot) = ROSTER.iter().position(|&s| s == code)
             {
-                selection.slots[i] = slot;
+                let mut slots = selection.slots;
+                slots[i] = slot;
+                selection.place(slots);
             }
         }
     }
@@ -398,7 +402,7 @@ impl Play {
         let now = self.menu.now;
         let sounds = ["selector_move", "selector_confirm"].map(|c| self.menu.menu_sound(c));
         let [moved, chosen] = sounds;
-        let Some(s) = self.menu.selection.as_mut() else { return Ok(()) };
+        let Some(s) = self.menu.selection.as_mut().filter(|s| s.over.is_none()) else { return Ok(()) };
         if s.action == 6 {
             // Each player's profile menu is their own, and only their own pad works it.
             if let Some(row) = s.menus[side] {
@@ -423,23 +427,22 @@ impl Play {
                 let slot = vf4::menu::select_move(s.slots[side], x, y);
                 if slot != s.slots[side] {
                     s.slots[side] = slot;
+                    s.motion.moved(side, slot, x, y);
                     cue(moved);
                     self.menu.profiles.moved(side, s.slots);
                 }
                 // All three attack/guard buttons decide in the retail
                 // character selector, including Square/Guard.
                 if matches!(key, Key::Start | Key::Button(_)) {
-                    s.ready[side] = true;
+                    s.decide(side);
                     cue(chosen);
                 }
             }
             if s.remaining_frames(now) == Some(0) {
-                s.ready = [true; 2];
+                (0..2).for_each(|side| s.decide(side));
             }
             if s.ready == [true; 2] {
-                self.vs_profiles = std::array::from_fn(|side| self.menu.profiles.selected(side, s.slots[side]));
-                let args = ["--player", ROSTER[s.slots[0]], "--opponent", ROSTER[s.slots[1]], "--stage", "ARE", "--vs"].map(String::from);
-                self.start_fight(args.into());
+                s.finish();
             }
             return Ok(());
         }
@@ -447,6 +450,7 @@ impl Play {
         if key == Key::Back {
             if s.side == 1 {
                 s.side = 0;
+                s.motion.arrive(0, s.slots[0]);
             } else {
                 self.menu.selection = None;
                 self.menu.enter_main();
@@ -456,19 +460,36 @@ impl Play {
             let slot = vf4::menu::select_move(s.slots[s.side], x, y);
             if slot != s.slots[s.side] {
                 s.slots[s.side] = slot;
+                s.motion.moved(s.side, slot, x, y);
                 cue(moved);
             }
         } else {
             cue(chosen);
-            let [player, opponent] = s.slots.map(|slot| ROSTER[slot]);
-            match s.action {
-                action @ 0..=4 => self.start_arcade(player, action)?,
-                7 => self.start_fight(["--player", player, "--command-training"].map(String::from).into()),
-                _ if s.side == 0 => s.side = 1,
-                action => {
-                    let (stage, mode) = if action == 8 { ("TRA1", "--training") } else { ("ARE", "--vs") };
-                    self.start_fight(["--player", player, "--opponent", opponent, "--stage", stage, mode].map(String::from).into());
-                }
+            s.decide(s.side);
+            if s.side == 0 && !matches!(s.action, 0..=4 | 7) {
+                s.side = 1;
+                s.motion.arrive(1, s.slots[1]);
+            } else {
+                s.finish();
+            }
+        }
+        Ok(())
+    }
+
+    /// The fight whose characters are chosen.
+    fn launch(&mut self) -> Result<()> {
+        let Some(s) = &self.menu.selection else { return Ok(()) };
+        let [player, opponent] = s.slots.map(|slot| ROSTER[slot]);
+        match s.action {
+            action @ 0..=4 => return self.start_arcade(player, action),
+            6 => {
+                self.vs_profiles = std::array::from_fn(|side| self.menu.profiles.selected(side, s.slots[side]));
+                self.start_fight(["--player", player, "--opponent", opponent, "--stage", "ARE", "--vs"].map(String::from).into());
+            }
+            7 => self.start_fight(["--player", player, "--command-training"].map(String::from).into()),
+            action => {
+                let (stage, mode) = if action == 8 { ("TRA1", "--training") } else { ("ARE", "--vs") };
+                self.start_fight(["--player", player, "--opponent", opponent, "--stage", stage, mode].map(String::from).into());
             }
         }
         Ok(())
@@ -694,7 +715,12 @@ impl Play {
     }
 
     fn menu_tick(&mut self) {
-        self.menu.step();
+        if self.menu.step()
+            && let Err(e) = self.launch()
+        {
+            self.refused(&e);
+            self.menu.selection = None;
+        }
         let (sounds, action) = self.menu.main_events();
         sounds.into_iter().for_each(|file| cue(Some(file)));
         match action {
@@ -775,9 +801,9 @@ impl Play {
     pub fn draw(&mut self, r: &mut Renderer, size: [f32; 2]) -> Result<()> {
         let p = Painter::new(size);
         let nothing = Camera::new(Vec3::ZERO, Vec3::Z, 1.0);
-        if let Some((loader, _)) = &self.loading {
+        if self.loading.is_some() {
             r.render_with(&nothing, &[], &[], &[], None, &[], None)?;
-            draw_loading(&p, self.loading_picture.as_ref(), loader.as_ref().map_or(0.0, Loader::done));
+            draw_loading(&p, self.loading_picture.as_ref(), self.ticks.wrapping_sub(self.loading_since));
             self.waits = 0;
         } else if let Some(title) = &self.title {
             r.render_with(&nothing, &[], &[], &[], None, &[], None)?;
@@ -804,18 +830,16 @@ impl Play {
     }
 }
 
-/// The original's picture where loadmask_sprite_draw (0x1eb1f0) puts it on its 512 x 480 black screen. The bar under it
-/// is ours: the original has none.
-fn draw_loading(p: &Painter, picture: Option<&Texture>, done: f32) {
+/// Black, as between the original's character select and its fight. A load that lasts gets the original's picture,
+/// where and as loadmask_sprite_draw_mode_ctrl (0x1eb020) fades it in.
+fn draw_loading(p: &Painter, picture: Option<&Texture>, ticks: u32) {
     p.rect_filled(p.screen, 0.0, Color32::BLACK);
     let v = art::fit(p.screen);
     let at = |x: f32, y: f32| pos2(v.left() + v.width() * x / 512.0, v.top() + v.height() * y / 480.0);
-    if let Some(t) = picture {
-        p.image(t.id(), Rect::from_min_max(at(248.0, 360.0), at(504.0, 424.0)), art::WHOLE, Color32::WHITE);
+    let alpha = (ticks.saturating_sub(60) * 8).min(255) as u8;
+    if let Some(t) = picture.filter(|_| alpha > 0) {
+        p.image(t.id(), Rect::from_min_max(at(248.0, 360.0), at(504.0, 424.0)), art::WHOLE, Color32::from_white_alpha(alpha));
     }
-    let (left, right) = (254.0, 498.0);
-    p.rect_filled(Rect::from_min_max(at(left, 428.0), at(right, 432.0)), 0.0, Color32::from_rgb(24, 40, 64));
-    p.rect_filled(Rect::from_min_max(at(left, 428.0), at(left + (right - left) * done, 432.0)), 0.0, Color32::from_rgb(0, 220, 230));
 }
 
 impl Title {

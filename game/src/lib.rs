@@ -7,6 +7,7 @@ mod menu;
 mod play;
 pub mod rules;
 mod save;
+mod selector;
 
 pub(crate) use kumite_sdk::gpu;
 pub use play::Play;

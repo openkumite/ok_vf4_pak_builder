@@ -751,7 +751,7 @@ impl FighterModels {
     }
 }
 
-/// A fight loading in steps, so that a picture between them can show how far it is.
+/// A fight loading in steps, so that the screen lives between them.
 pub struct Loader {
     args: Vec<String>,
     codes: [String; 2],
@@ -769,9 +769,6 @@ pub struct Loader {
 }
 
 impl Loader {
-    /// Each step's share of the loading time, as measured on three fights.
-    const SHARES: [f32; 11] = [0.25, 0.13, 0.11, 0.02, 0.03, 0.02, 0.03, 0.02, 0.08, 0.23, 0.08];
-
     pub fn new(args: &[String]) -> Result<Self> {
         let command_demo = arg(args, "--command-demo").map(|id| id.parse::<u16>()).transpose().context("--command-demo needs a CMTR move number")?;
         let command_mode = args.iter().any(|a| a == "--command-training") || command_demo.is_some();
@@ -791,11 +788,6 @@ impl Loader {
             stage: None,
             arena: None,
         })
-    }
-
-    /// How much of the loading is done, 0 to 1.
-    pub fn done(&self) -> f32 {
-        Self::SHARES[..self.step].iter().sum::<f32>() / Self::SHARES.iter().sum::<f32>()
     }
 
     /// The next step; the last one gives the fight.
@@ -1645,25 +1637,21 @@ mod tests {
 mod loading_tests {
     use super::*;
 
-    /// The bar only grows, each step moves it, and the last step gives the fight.
+    /// The last of the steps gives the fight.
     #[test]
     fn a_fight_loads_in_steps() -> Result<()> {
         let Some(root) = std::env::var_os("OK_VF4_ASSETS").map(std::path::PathBuf::from) else { return Ok(()) };
         let renderer = Renderer { size: [320., 180.] };
         let args = ["--player", "PAI", "--opponent", "PAI", "--stage", "ARE"].map(String::from);
         let mut loader = Loader::new(&args)?;
-        let mut done = loader.done();
-        assert_eq!(done, 0.0);
         let mut steps = 1;
         let scene = loop {
             if let Some(scene) = loader.step(&renderer, &root)? {
                 break scene;
             }
-            assert!(loader.done() > done && loader.done() < 1.0, "step {steps}: {done} -> {}", loader.done());
-            done = loader.done();
             steps += 1;
         };
-        assert_eq!(steps, Loader::SHARES.len());
+        assert_eq!(steps, 11);
         // (the same fighter twice: the second one's other costume)
         assert_eq!([0, 1].map(|i| scene.setup.fighters[i].costume), [0, 1]);
         Ok(())

@@ -321,7 +321,12 @@ mod tests {
         let assets = root.join("packs/vf4/assets");
         let renderer = Renderer { size: [320., 180.] };
         let args = ["--training", "--stage", "CAS", "--player", "LIO", "--opponent", "AKI"].map(String::from);
-        let mut scene = Scene::load(&renderer, &assets, &args)?;
+        let mut loader = Loader::new(&args)?;
+        let mut scene = loop {
+            if let Some(Loaded::Two(scene)) = loader.step(&renderer, &assets)? {
+                break scene;
+            }
+        };
         let mut bursts = 0;
         for t in 0..100 {
             scene.step([Buttons { left: t < 44, right: (44..92).contains(&t), ..Buttons::default() }, Buttons::default()]);

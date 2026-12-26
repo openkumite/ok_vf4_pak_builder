@@ -36,10 +36,10 @@ pub struct Party(Vec<Setup>);
 
 impl Party {
     /// `first`: seats 0 and 1; the others with their scripts.
-    pub fn new(first: Setup, others: [(Data, Script); 2]) -> Self {
+    pub fn new(first: Setup, others: [Data; 2], scripts: [Script; 2]) -> Self {
         let [a, b] = first.fighters.clone();
         let [sa, sb] = first.scripts.clone();
-        let [(c, sc), (d, sd)] = others.map(|(data, script)| (Arc::new(data), Arc::new(script)));
+        let ([c, d], [sc, sd]) = (others.map(Arc::new), scripts.map(Arc::new));
         let (data, scripts) = ([a, b, c, d], [sa, sb, sc, sd]);
         let pair = |i: usize, t: usize| Setup { fighters: [i, t].map(|k| data[k].clone()), scripts: [i, t].map(|k| scripts[k].clone()), ..first.clone() };
         Self((0..SEATS * SEATS).map(|k| pair(k / SEATS, k % SEATS)).collect())
@@ -144,6 +144,10 @@ impl Melee {
     /// Whether fighter `i` can still fight in this round.
     pub fn alive(&self, i: usize) -> bool {
         self.f[i].hp > 0 && !self.f[i].out
+    }
+
+    pub fn fence_broken(&self, position: Vec3) -> bool {
+        self.broken[fence_segment(position)]
     }
 
     fn enemies(&self, i: usize, t: usize) -> bool {
@@ -328,9 +332,19 @@ impl Melee {
         self.dir = (self.dir + (axis - self.dir) * 0.04 * clear).normalize_or(self.dir);
     }
 
+    /// The fighters the camera follows: those standing, at a match's end the winners.
+    pub fn shown(&self) -> impl Iterator<Item = usize> + '_ {
+        let shown = |i: usize| match self.phase {
+            Phase::Ko | Phase::Over if self.pt >= 150 || self.phase == Phase::Over => self.winner.is_none_or(|w| self.won(w, i)),
+            _ => self.alive(i),
+        };
+        let any = (0..SEATS).any(shown);
+        (0..SEATS).filter(move |&i| !any || shown(i))
+    }
+
     /// The ends of what the camera has to show, left and right.
     pub fn span(&self) -> [Vec3; 2] {
-        let seen: Vec<Vec3> = (0..SEATS).filter(|&i| self.alive(i) || self.phase != Phase::Fight).map(|i| self.f[i].pos).collect();
+        let seen: Vec<Vec3> = self.shown().map(|i| self.f[i].pos).collect();
         let away = self.dir.cross(Vec3::Y);
         let range = |axis: Vec3| seen.iter().map(|p| p.dot(axis)).fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
         let ((x0, x1), (z0, z1)) = (range(self.dir), range(away));
@@ -338,6 +352,11 @@ impl Melee {
         // (one nearer to the camera needs it further back)
         let half = self.dir * ((x1 - x0) * 0.5 + (z1 - z0) * 0.35);
         [mid - half, mid + half]
+    }
+
+    /// Whether fighter `i` stands for the winning team `w`.
+    fn won(&self, w: usize, i: usize) -> bool {
+        self.rule.team(i) == w && self.alive(i)
     }
 
     fn judge(&mut self, s: &Party) {
@@ -374,11 +393,10 @@ impl Melee {
                 (self.winner, self.phase, self.pt) = (winner, Phase::Ko, 0);
             }
             Phase::Ko => {
-                let won = |m: &Self, i: usize| m.winner == Some(m.rule.team(i)) && m.alive(i);
                 if self.pt == 150 {
                     self.seed = self.seed.wrapping_add(self.frame as u32);
                     for i in 0..SEATS {
-                        if won(self, i) {
+                        if self.winner.is_some_and(|w| self.won(w, i)) {
                             let mut fight = self.view(i);
                             fight.win_pose(s.pair(i, self.target[i]), 0);
                             let [f, _] = fight.f;
@@ -386,7 +404,7 @@ impl Melee {
                         }
                     }
                 }
-                let posed = (0..SEATS).all(|i| !won(self, i) || self.f[i].state != State::Win || self.f[i].mot.f >= self.f[i].mot.len as f32);
+                let posed = (0..SEATS).all(|i| !self.winner.is_some_and(|w| self.won(w, i)) || self.f[i].state != State::Win || self.f[i].mot.f >= self.f[i].mot.len as f32);
                 if self.pt >= 330 && posed {
                     if self.wins.iter().any(|&w| w >= WINS) {
                         (self.phase, self.pt) = (Phase::Over, 0);
@@ -416,7 +434,10 @@ mod tests {
 
     fn party() -> Option<Party> {
         let root = std::env::var_os("OK_VF4_ASSETS")?;
-        Some(vf4::party(Path::new(&root), ["AKI", "SAR", "LAU", "WOL"], "ARE").unwrap())
+        let root = Path::new(&root);
+        let (m, common) = (vf4::manifest(root).unwrap(), Common::load(root).unwrap());
+        let fighters = ["AKI", "SAR", "LAU", "WOL"].map(|f| Data::load(root, &m, &common, f, 0).unwrap());
+        Some(vf4::party_of(root, &m, common, fighters, "ARE").unwrap())
     }
 
     fn begun(s: &Party, rule: Rule) -> Melee {

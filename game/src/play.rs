@@ -3,7 +3,7 @@
 //! once: `--player AKI --opponent LAU --stage ARE`, `--training`, `--command-training`, `--cpu`, `--vs`; `--p1 SCRIPT`,
 //! `--p2 SCRIPT` (`r*30,p,n*40`: l r u d g p k n held for so many frames); `--trace` logs every frame as JSON; or it
 //! shows `--menu PATH` (`main`, `Training/Free`) or `--title`.
-use crate::front::{arg, stream_music, stream_track, Loader, Scene};
+use crate::front::{arg, melee::Four, stream_music, stream_track, Loaded, Loader, Scene};
 use crate::gpu::{Camera, Renderer};
 use crate::menu::{Front, Selection};
 use crate::rules::{self as vf4, fight::Buttons, menu::ROSTER};
@@ -99,15 +99,17 @@ pub struct Play {
     loading_since: u32,
     /// Ticks until its next step: the picture sets it to none.
     waits: u32,
-    scene: Option<Scene>,
+    scene: Option<Box<Scene>>,
+    /// A match of four, in the scene's place.
+    four: Option<Box<Four>>,
     fight_args: Vec<String>,
     scripts: [Vec<Buttons>; 2],
     /// Ticks since the start, and since the fight's.
     ticks: u32,
     steps: usize,
     /// The pads' buttons held since a menu: they do nothing in the fight until pressed again.
-    blocked: [u16; 2],
-    before: [u16; 2],
+    blocked: [u16; 4],
+    before: [u16; 4],
     versus: bool,
     /// Who enters before the next fight: not the winner of Arcade's last one.
     enter: [bool; 2],
@@ -139,12 +141,13 @@ impl Play {
             loading_picture: art::texture(&root.join("ui/scroll/nowloading2.png"), |_| {}),
             waits: 0,
             scene: None,
+            four: None,
             fight_args: Vec::new(),
             scripts: ["--p1", "--p2"].map(|n| arg(args, n).map(|s| script(&s)).unwrap_or_default()),
             ticks: 0,
             steps: 0,
-            blocked: [0; 2],
-            before: [0; 2],
+            blocked: [0; 4],
+            before: [0; 4],
             versus: false,
             enter: [true; 2],
             vs_session: Default::default(),
@@ -208,7 +211,7 @@ impl Play {
         self.enter = [true; 2];
         self.vs_session.rematch();
         // (the previous fight goes first: a character select must not keep two sets of models)
-        self.scene = None;
+        (self.scene, self.four) = (None, None);
         self.fight_args = args;
         (self.loading, self.waits, self.loading_since) = (Some((None, training)), 2, self.ticks);
     }
@@ -220,9 +223,9 @@ impl Play {
             *loader = Some(Loader::new(&self.fight_args)?);
         }
         let Some(loader) = loader else { return Ok(()) };
-        let mut scene = loop {
+        let loaded = loop {
             match loader.step(r, &self.root)? {
-                Some(scene) => break scene,
+                Some(loaded) => break loaded,
                 None if self.run => {}
                 None => {
                     self.waits = 2;
@@ -232,6 +235,16 @@ impl Play {
         };
         let training = training.take();
         self.loading = None;
+        self.versus = self.fight_args.iter().any(|a| a == "--vs");
+        let mut scene = match loaded {
+            Loaded::Two(scene) => scene,
+            Loaded::Four(four) => {
+                play_music(four.music.as_ref());
+                self.four = Some(four);
+                self.begin();
+                return Ok(());
+            }
+        };
         if self.arcade.is_some() || self.fight_args.iter().any(|a| a == "--vs") {
             scene.fight.enter(&scene.setup, self.enter, self.ticks);
             scene.aim(true);
@@ -241,20 +254,24 @@ impl Play {
         }
         play_music(scene.music.as_ref());
         self.scene = Some(scene);
-        self.versus = self.fight_args.iter().any(|a| a == "--vs");
+        self.begin();
+        Ok(())
+    }
+
+    /// The loaded match takes the pads.
+    fn begin(&mut self) {
         kumite_sdk::share_keyboard(self.versus);
         kumite_sdk::release_keys();
         self.menu_active = false;
         // (the character select stays in the picture until here)
         self.menu.selection = None;
         self.steps = 0;
-        Ok(())
     }
 
     fn leave_fight(&mut self) {
         self.pause = Default::default();
         self.vs_session = Default::default();
-        self.scene = None;
+        (self.scene, self.four) = (None, None);
         self.arcade = None;
         self.open_menu();
     }
@@ -306,7 +323,7 @@ impl Play {
 
     /// A menu has the pads, not the fight.
     fn choosing(&self) -> bool {
-        self.scene.is_none()
+        (self.scene.is_none() && self.four.is_none())
             || self.pause.active()
             || self.training_active()
             || self.vs_session.showing_result
@@ -651,7 +668,7 @@ impl Play {
                 done => done?,
             }
         }
-        let mut pads = [input.pads[0], input.pads[1]];
+        let mut pads = input.pads;
         if self.loading.is_none() {
             for &(side, key) in input.keys.iter().filter(|(side, _)| *side < 2) {
                 let was = self.choosing();
@@ -689,8 +706,10 @@ impl Play {
             self.title_tick();
         } else if self.menu_active {
             self.menu_tick();
+        } else if self.four.is_some() {
+            self.four_tick(pads.map(buttons));
         } else if self.scene.is_some() {
-            self.fight_tick(pads.map(buttons))?;
+            self.fight_tick([pads[0], pads[1]].map(buttons))?;
         }
         Ok(())
     }
@@ -733,6 +752,12 @@ impl Play {
         {
             self.refused(&e);
         }
+    }
+
+    fn four_tick(&mut self, pads: [Buttons; 4]) {
+        let Some(four) = self.four.as_mut().filter(|_| !self.pause.active()) else { return };
+        four.step(pads);
+        four.sounds.iter().for_each(play_sound);
     }
 
     fn fight_tick(&mut self, pads: [Buttons; 2]) -> Result<()> {
@@ -811,6 +836,10 @@ impl Play {
         } else if self.menu_active {
             r.render_with(&nothing, &[], &[], &[], None, &[], None)?;
             self.menu.draw(&p);
+        } else if let Some(four) = &mut self.four {
+            four.draw(r)?;
+            four.overlay(&p, ["1P", "2P", "3P", "4P"]);
+            self.menu.draw_pause(&p, self.pause);
         } else if let Some(s) = &mut self.scene {
             let training = s.training.as_ref();
             let show = !self.vs_session.showing_result && !training.is_some_and(|t| t.active());

@@ -55,18 +55,10 @@ pub fn setup_costumes(root: &Path, dirs: [&str; 2], code: &str, costumes: [usize
     setup_of(root, &m, common, [a, b], code)
 }
 
-/// The setups of four fighters on stage `code`.
-pub fn party(root: &Path, dirs: [&str; 4], code: &str) -> Result<fight::melee::Party> {
-    let m = manifest(root)?;
-    let common = data::Common::load(root)?;
-    let costume = |i: usize| dirs[..i].iter().filter(|d| **d == dirs[i]).count() % 2;
-    let mut loaded = Vec::new();
-    for (i, dir) in dirs.iter().enumerate() {
-        loaded.push(data::Fighter::load(root, &m, &common, dir, costume(i))?);
-    }
-    let [a, b, c, d] = loaded.try_into().ok().context("four fighters")?;
-    let others = [c, d].map(|f| (script(&common, &f), f)).map(|(s, f)| (f, s));
-    Ok(fight::melee::Party::new(setup_of(root, &m, common, [a, b], code)?, others))
+/// The setups of four fighters on stage `code`, from their loaded parts.
+pub fn party_of(root: &Path, m: &serde_json::Value, common: data::Common, [a, b, c, d]: [data::Fighter; 4], code: &str) -> Result<fight::melee::Party> {
+    let scripts = [&c, &d].map(|f| script(&common, f));
+    Ok(fight::melee::Party::new(setup_of(root, m, common, [a, b], code)?, [c, d], scripts))
 }
 
 /// A fighter's commands with the jumps of its motions.

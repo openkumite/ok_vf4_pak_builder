@@ -32,6 +32,8 @@ computer, and 1 vs 1, 2 vs 2 or a free-for-all online. The original game has non
   the level chosen. The keyboard serves two players.
 - **Online**: one player hosts a room and gives its code to the others, who choose JOIN A ROOM and type it.
   All need the same version of the game, a pak of the same disc and the same server. Each computer has one player.
+  There is no public server: someone runs [`matchbox_server`](https://github.com/johanhelsing/matchbox) and all
+  put its address (`ws://ADDRESS:3536`) in SERVER, or in OpenKumite's settings.
 - At the table the directions choose a fighter, Kick moves to the next seat (in 2 vs 2 the first two seats are a
   team), Punch or Start says ready. When all are ready the match starts.
 - After a match the host chooses REMATCH or CHARACTER SELECT. If a player leaves, the match ends and the others

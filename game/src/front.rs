@@ -560,7 +560,7 @@ impl Arena {
         camera.light = light.as_ref().and_then(|v| rob_light(v, stage_code));
         // (three arenas have a light of their own for the poses)
         let lights = [camera.light, light.as_ref().and_then(|v| stage_light(v, stage_code, "ROB_LIGHT2")).or(camera.light)];
-        camera.fog = light.as_ref().and_then(|v| stage_fog(v, stage_code));
+        camera.fog = stage_fog(stage_rules, light.as_ref(), stage_code);
         if camera.light.is_none() {
             crate::note!("no ROB_LIGHT for stage {stage_code} in gameplay/stage_light.json");
         }
@@ -1453,13 +1453,20 @@ fn stage_light(v: &serde_json::Value, code: &str, kind: &str) -> Option<crate::g
     Some(crate::gpu::StageLight { ambient, key, toward, material: Vec3::ONE, fill: Vec3::ZERO, pulse: None, more: Some([second, third]) })
 }
 
-/// The stage's fog (STAGE_FOG: colour, start, end, density) as the VU1 microcode fogs the stage (PCSX2 state 16,
-/// TRA1's 0.8 0.8 0.6 / 0 / 80 / 0.3: VU1 qwords 630..631 = 255 - 0.9563 x depth, clamped to 178.5..255 for the GS's
-/// FOG; FOGCOL the colour).
-fn stage_fog(v: &serde_json::Value, code: &str) -> Option<([f32; 3], [f32; 3])> {
-    let name = format!("SN_{}", code.replace("VF1_", "VF"));
-    let block = v["items"].as_array()?.iter().find(|b| b["block"] == "STAGE_FOG" && b["args"][0] == name.as_str())?;
-    let f: Vec<f32> = block["rows"][0]["values"].as_array()?.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
+/// The stage's own fog (stages.json, the record stage_fog_init 0x290240 reads) as the VU1 microcode fogs the stage
+/// (PCSX2 state 16, TRA1's 0 / 80 / 0.3: VU1 qwords 630..631 = 255 - 0.9563 x depth, clamped to 178.5..255 for the
+/// GS's FOG; FOGCOL the colour). A pack converted before has no such record: its STAGE_FOG block stands in.
+fn stage_fog(rules: Option<&serde_json::Value>, light: Option<&serde_json::Value>, code: &str) -> Option<([f32; 3], [f32; 3])> {
+    let numbers = |v: &serde_json::Value| -> Vec<f32> { v.as_array().into_iter().flatten().filter_map(|x| x.as_f64()).map(|x| x as f32).collect() };
+    let f = if let Some(fog) = rules.and_then(|r| r.get("fog")) {
+        let mut f = numbers(&fog["colour"]);
+        f.extend(["start", "end", "density"].iter().filter_map(|k| fog[k].as_f64()).map(|x| x as f32));
+        f
+    } else {
+        let name = format!("SN_{}", code.replace("VF1_", "VF"));
+        let block = light?["items"].as_array()?.iter().find(|b| b["block"] == "STAGE_FOG" && b["args"][0] == name.as_str())?;
+        numbers(&block["rows"][0]["values"])
+    };
     let [r, g, b, start, end, density] = f[..] else { return None };
     let slope = 255.0 * density / (end - start).max(0.001);
     (density > 0.0).then_some(([r, g, b], [255.0 + slope * start, -slope / 1000.0, 255.0 * (1.0 - density)]))
@@ -1609,6 +1616,17 @@ mod tests {
         assert_eq!(super::lit_stage_color([0.5; 4], Vec3::Y, &part(true), Some(&light)), [0.5; 4]);
         let lit = super::lit_stage_color([1.0; 4], Vec3::Y, &part(false), Some(&light));
         assert!((Vec3::from_slice(&lit[..3]) - Vec3::new(1.4, 1.42, 1.42)).length() < 1e-6 && lit[3] == 1.0);
+    }
+
+    #[test]
+    fn a_stages_own_fog_goes_before_the_old_block() {
+        let old = serde_json::json!({"items": [{"block": "STAGE_FOG", "args": ["SN_YAM"], "rows": [{"values": [1.0, 1.0, 0.0, 0.0, 100.0, 0.5]}]}]});
+        let own = serde_json::json!({"fog": {"colour": [0.9, 0.7, 1.0], "start": 40.0, "end": 70.0, "density": 0.2}});
+        let (colour, [at_eye, _, least]) = super::stage_fog(Some(&own), Some(&old), "YAM").unwrap();
+        assert_eq!(colour, [0.9, 0.7, 1.0]);
+        assert!((at_eye - 323.0).abs() < 0.01 && (least - 204.0).abs() < 0.01, "{at_eye} {least}");
+        assert_eq!(super::stage_fog(Some(&serde_json::json!({"fog": null})), Some(&old), "YAM"), None);
+        assert_eq!(super::stage_fog(Some(&serde_json::json!({})), Some(&old), "YAM").unwrap().0, [1.0, 1.0, 0.0]);
     }
 
     /// TRA1's ROB_LIGHT as ok_vf4_converter writes stage_light.def: the ambient doubled, the first light's colour and

@@ -3036,14 +3036,15 @@ impl Fight {
         }
         let lvl = atk.hit_level;
         let victim = s.info(1 - i, &d.mot.name);
-        // Ground reversals remain prone during their catch window even
-        // though they accept commands and use the active Attack state.
-        let ground_target = matches!(d.state, State::Down | State::Rising | State::Landed) || victim.is_some_and(|m| m.ground_target_at(d.mot.f as i32));
-        if ground_target {
-            if lvl != 11 && lvl != 13 {
-                return false;
-            }
-        } else if lvl == 11 || lvl == 13 {
+        // rcc_attack_hit_check 0x1fabd8..0x1fac40: only a lying body (both flags) is out of a strike's reach, but not of
+        // a ground attack's; one that still falls or bounces can be struck again.
+        let lying = victim.is_some_and(|m| m.flags_at(d.mot.f as i32) & 0x1800 == 0x1800);
+        if lying && !matches!(lvl, 10 | 11 | 13) {
+            return false;
+        }
+        // 0x1fab90..0x1fabcc: nor one that gets up, but a rising attack in its recovery within a throw's reach.
+        let rising = victim.filter(|m| m.flags_at(d.mot.f as i32) & 0x4_0000 != 0);
+        if rising.is_some_and(|m| m.flags & 0x4000 == 0 || m.recovery_end.is_none_or(|end| (d.mot.f as i32) < end) || self.standing_throw_eligibility(s, i) == 0) {
             return false;
         }
         let victim_flags_a = victim.map_or(0, |m| m.flags_a_at(d.mot.f as i32));
@@ -4254,6 +4255,26 @@ mod tests {
             let got = fight.reaction(&s, 1, 0, super::DOWN, crouch, air).unwrap();
             assert_eq!(got, (expected.into(), request & 0xff0000), "request {request:#x}, crouch={crouch}, air={air}, face_down={face_down}, height={height}");
         }
+    }
+
+    /// Akira's double jump kick (forward, forward + K, K): the second kick strikes the body the first one threw up
+    /// (the original's own code from a PCSX2 state, at the same spacing: a combo of 2).
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn akiras_second_jump_kick_strikes_the_falling_body() {
+        let Some(root) = std::env::var_os("OK_VF4_ASSETS") else { return };
+        let s = vf4::setup(std::path::Path::new(&root), ["AKI", "MUE"], "TRA1").unwrap();
+        let mut f = super::Fight::training(&s);
+        f.f[0].pos.x = 0.144;
+        f.f[1].pos.x = 1.463;
+        let mut best = 0;
+        for t in 0..90 {
+            let forward = matches!(t, 20..=23 | 28..=32);
+            let k = matches!(t, 28..=32 | 39..=42);
+            f.step(&s, [super::Buttons { right: forward, k, ..Default::default() }, super::Buttons::default()]);
+            best = best.max(f.f[1].combo);
+        }
+        assert_eq!(best, 2);
     }
 
     #[test]

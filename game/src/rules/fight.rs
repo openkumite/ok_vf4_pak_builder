@@ -11,6 +11,7 @@ mod crossover;
 mod entrance;
 mod gaze;
 mod getup;
+pub mod melee;
 mod recovery;
 mod seen;
 
@@ -19,6 +20,7 @@ use super::data::{Common, Fighter as Data, Motion, Move};
 use glam::{Mat4, Vec3, Vec4};
 use libm::{acosf, atan2f, cosf, sinf, sqrtf};
 use ok_vf4_converter::rig;
+use std::sync::Arc;
 
 pub const FPS: i32 = 60;
 /// energy option table 161..401, default index -> 201 [V table, G default]
@@ -99,6 +101,14 @@ impl State {
     /// free to act: stance, walking, crouching, guarding
     pub fn free(self) -> bool {
         matches!(self, State::Stand | State::Crouch | State::Walk | State::Guard)
+    }
+}
+
+impl Buttons {
+    /// The CPU's pad word, its opponent to the `right` or not.
+    pub fn of_cpu(p: u32, right: bool) -> Self {
+        let (fw, bk) = (p & pad::F != 0, p & pad::B != 0);
+        Self { left: if right { bk } else { fw }, right: if right { fw } else { bk }, up: p & pad::U != 0, down: p & pad::D != 0, g: p & pad::G != 0, p: p & pad::P != 0, k: p & pad::K != 0 }
     }
 }
 
@@ -488,13 +498,25 @@ impl Stage {
     }
 }
 
-/// Both fighters' data, the shared tables and the stage.
+/// Both fighters' data, the shared tables and the stage (`Arc`: a match of four has one of these a pairing).
+#[derive(Clone)]
 pub struct Setup {
-    pub common: Common,
-    pub cameras: vf4::camera::Cameras,
-    pub fighters: [Data; 2],
-    pub scripts: [Script; 2],
-    pub stage: Stage,
+    pub common: Arc<Common>,
+    pub cameras: Arc<vf4::camera::Cameras>,
+    pub fighters: [Arc<Data>; 2],
+    pub scripts: [Arc<Script>; 2],
+    pub stage: Arc<Stage>,
+}
+
+/// Whose rounds a `Fight` plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Role {
+    /// Its own: two fighters, as the original.
+    Duel,
+    /// A `melee::Melee`'s, which judges it: two of its fighters face each other.
+    Pair,
+    /// The same, but the second fighter faces someone else and only shows where it stands: it cannot connect.
+    Lens,
 }
 
 /// The fight: everything that changes, `Clone` (a rollback's snapshot).
@@ -528,6 +550,7 @@ pub struct Fight {
     pub contacts: Vec<vf4::sound::Contact>,
     /// the breakable fence's broken segments this round (fence_segment)
     broken: [bool; 24],
+    role: Role,
 }
 
 /// Setup type 11, damage by distance (Evolution `smd_dist_damage` 0x1ff580; charlogic.md 2.1.1): the attack's
@@ -903,6 +926,7 @@ impl Fight {
             log: Vec::new(),
             contacts: Vec::new(),
             broken: [false; 24],
+            role: Role::Duel,
         };
         fight.reset_round(s);
         fight
@@ -1444,6 +1468,8 @@ impl Fight {
             f.vm.move_number = None;
         }
         let fighting = self.phase == Phase::Fight;
+        // (in a melee the others fight on after a K.O.)
+        let active = [0, 1].map(|i| fighting && (self.role == Role::Duel || self.f[i].hp > 0 && !self.f[i].out));
         for i in 0..if external { 1 } else { 2 } {
             // the screen's pad -> toward / away: 1P starts on the left, facing right
             let b = pads[i];
@@ -1513,7 +1539,7 @@ impl Fight {
             // the buffered command now so it can start on that same frame,
             // rather than inserting an extra idle frame after recovery.
             let reaction_ready = matches!(f.state, State::Hitstun | State::Blockstun) && f.stun == 0;
-            let locked = !fighting
+            let locked = !active[i]
                 || (!escape_ready && !reaction_ready && !matches!(f.state, State::Stand | State::Crouch | State::Walk | State::Guard | State::Move | State::Attack | State::Throw | State::Rising));
             let attack_ready = matches!(f.state, State::Attack | State::Throw | State::Rising)
                 && !self.attack_ends_down(s, i)
@@ -1595,8 +1621,8 @@ impl Fight {
                 }
             }
         }
-        if fighting {
-            for i in 0..if external { 1 } else { 2 } {
+        for i in 0..if external { 1 } else { 2 } {
+            if active[i] {
                 self.branch(s, i);
             }
         }
@@ -1612,7 +1638,7 @@ impl Fight {
         for i in 0..if external { 1 } else { 2 } {
             let f = &mut self.f[i];
             f.vm.finish_branch_frame(command_ready[i], f.request.is_some());
-            self.control(s, i, fighting);
+            self.control(s, i, active[i]);
             self.turn(s, i);
         }
         if self.hs > 0 {
@@ -1656,7 +1682,7 @@ impl Fight {
             }
         }
         if fighting && !external {
-            for (i, previous) in before.into_iter().enumerate() {
+            for (i, previous) in before.into_iter().enumerate().take(if self.role == Role::Lens { 1 } else { 2 }) {
                 self.check_timed_throw(s, i, previous);
             }
         }
@@ -1674,6 +1700,27 @@ impl Fight {
         if d > 0.05 {
             self.dist = d;
         }
+        if self.role == Role::Duel {
+            self.judge_round(s);
+        }
+        for f in &mut self.f {
+            if (f.hp as f32) > f.hp_trail {
+                f.hp_trail = f.hp as f32;
+            } else {
+                f.hp_trail = (f.hp_trail - 1.2).max(f.hp as f32);
+            }
+            if f.flash > 0 {
+                f.flash -= 1;
+            }
+        }
+        for i in 0..2 {
+            self.tech_window(s, i);
+        }
+        self.step_secondary(s, 2);
+    }
+
+    /// The round's clock and phases.
+    fn judge_round(&mut self, s: &Setup) {
         self.pt += 1;
         match self.phase {
             Phase::Ready => {
@@ -1703,15 +1750,7 @@ impl Fight {
                 if self.pt == 150
                     && let Some(w) = self.winner
                 {
-                    let mut list: Vec<String> = s.cameras.winners.get(s.fighters[w].char_id).into_iter().flatten().take(3).filter_map(|p| s.name_of(w, p.motion).map(str::to_string)).collect();
-                    if list.is_empty() {
-                        list = s.fighters[w].bank.motions.iter().filter(|m| m.name.contains("_SYORI_") && !m.name.ends_with("_KAO")).map(|m| m.name.clone()).collect();
-                    }
-                    if !list.is_empty() {
-                        let k = ((self.rand() * list.len() as f32) as usize).min(list.len() - 1);
-                        let n = list[k].clone();
-                        self.play(s, w, &n, false, End::None, Some(State::Win));
-                    }
+                    self.win_pose(s, w);
                 }
                 let pose_finished = self.winner.is_none_or(|w| self.f[w].state != State::Win || self.f[w].mot.f >= self.f[w].mot.len as f32);
                 if self.pt >= 330 && pose_finished {
@@ -1734,20 +1773,18 @@ impl Fight {
                 }
             }
         }
-        for f in &mut self.f {
-            if (f.hp as f32) > f.hp_trail {
-                f.hp_trail = f.hp as f32;
-            } else {
-                f.hp_trail = (f.hp_trail - 1.2).max(f.hp as f32);
-            }
-            if f.flash > 0 {
-                f.flash -= 1;
-            }
+    }
+
+    fn win_pose(&mut self, s: &Setup, w: usize) {
+        let mut list: Vec<String> = s.cameras.winners.get(s.fighters[w].char_id).into_iter().flatten().take(3).filter_map(|p| s.name_of(w, p.motion).map(str::to_string)).collect();
+        if list.is_empty() {
+            list = s.fighters[w].bank.motions.iter().filter(|m| m.name.contains("_SYORI_") && !m.name.ends_with("_KAO")).map(|m| m.name.clone()).collect();
         }
-        for i in 0..2 {
-            self.tech_window(s, i);
+        if !list.is_empty() {
+            let k = ((self.rand() * list.len() as f32) as usize).min(list.len() - 1);
+            let n = list[k].clone();
+            self.play(s, w, &n, false, End::None, Some(State::Win));
         }
-        self.step_secondary(s, 2);
     }
 
     fn step_secondary(&mut self, s: &Setup, count: usize) {
@@ -1821,7 +1858,7 @@ impl Fight {
     }
 
     fn end_round(&mut self, winner: Option<usize>, why: &str) {
-        if self.phase != Phase::Fight {
+        if self.phase != Phase::Fight || self.role != Role::Duel {
             return;
         }
         self.winner = winner;
@@ -2952,14 +2989,17 @@ impl Fight {
                 dmax = dmax.max(sqrtf(d2.max(0.0)));
             }
         }
-        let hit = [0, 1].map(|i| self.contact_ok(s, i) && self.f[i].atk & self.f[i].contact != 0);
+        let hit = [0, 1].map(|i| (i == 0 || self.role != Role::Lens) && self.contact_ok(s, i) && self.f[i].atk & self.f[i].contact != 0);
         for (f, h) in self.f.iter_mut().zip(hit) {
             f.struck = if h { 2 } else { (f.struck - 1).max(0) };
         }
         if !self.f.iter().any(|f| f.out) {
             let before = self.f.each_ref().map(|f| f.pos);
             self.push(s, n, dmax, self.dist);
-            self.leash(s);
+            // (the camera of four shows them however far apart)
+            if self.role == Role::Duel {
+                self.leash(s);
+            }
             // rob_coli_ctrl 0x205f70..0x206010 translates the current 26
             // spheres by the body/leash correction before wall tests. These
             // corrected centres also become the next frame's sweep origins.
@@ -2977,7 +3017,9 @@ impl Fight {
             for i in 0..2 {
                 if self.ringout(s, i) {
                     self.end_round(Some(1 - i), "ring out");
-                    return;
+                    if self.role == Role::Duel {
+                        return;
+                    }
                 }
             }
             // both attacks are tested before either applies; the bigger damage first (0x1442c8)
@@ -4200,7 +4242,7 @@ mod tests {
         // Isolate translation from world-space head tracking, which is
         // sampled again by the renderer after collision resolution.
         for fighter in &mut s.fighters {
-            for motion in fighter.moves.values_mut() {
+            for motion in std::sync::Arc::get_mut(fighter).unwrap().moves.values_mut() {
                 motion.gaze_rule = Some(0);
             }
         }
@@ -4251,7 +4293,7 @@ mod tests {
             assert!(fight.set_training_down(&s, 1, face_down));
             fight.f[1].air = air;
             fight.f[1].pos.y += height - (s.hips(1, &fight.f[1]).y - s.stage.floor_y);
-            s.common.reactions[0][super::DOWN] = [request; 4];
+            std::sync::Arc::get_mut(&mut s.common).unwrap().reactions[0][super::DOWN] = [request; 4];
             let got = fight.reaction(&s, 1, 0, super::DOWN, crouch, air).unwrap();
             assert_eq!(got, (expected.into(), request & 0xff0000), "request {request:#x}, crouch={crouch}, air={air}, face_down={face_down}, height={height}");
         }
@@ -4293,7 +4335,7 @@ mod tests {
             for frame in [first - 1, first, end - 1, end] {
                 fight.f[1].mot.f = frame as f32;
                 for level in [1, 2, 7] {
-                    s.fighters[0].moves.get_mut(&jab).unwrap().attack.as_mut().unwrap().hit_level = level;
+                    std::sync::Arc::get_mut(&mut s.fighters[0]).unwrap().moves.get_mut(&jab).unwrap().attack.as_mut().unwrap().hit_level = level;
                     let vulnerable = level == 2 || frame < first || frame >= end;
                     assert_eq!(fight.contact_ok(&s, 0), vulnerable, "motion {id}, frame {frame}, level {level}");
                 }

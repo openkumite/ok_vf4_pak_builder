@@ -560,7 +560,7 @@ dependencies = [
 [[package]]
 name = "kumite_assets"
 version = "0.13.0"
-source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
+source = "git+https://github.com/openkumite/openkumite?branch=main#0343ab4ee254d2741151a3828c6ee22ec93f40db"
 dependencies = [
  "bytemuck",
  "glam",
@@ -575,7 +575,7 @@ dependencies = [
 [[package]]
 name = "kumite_fs"
 version = "0.13.0"
-source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
+source = "git+https://github.com/openkumite/openkumite?branch=main#0343ab4ee254d2741151a3828c6ee22ec93f40db"
 dependencies = [
  "wasm-bindgen",
  "web-sys",
@@ -584,7 +584,7 @@ dependencies = [
 [[package]]
 name = "kumite_pak"
 version = "0.13.0"
-source = "git+https://github.com/openkumite/openkumite?branch=main#b619ec2514b4565bb96d1cc0499c4e7b52474e24"
+source = "git+https://github.com/openkumite/openkumite?branch=main#0343ab4ee254d2741151a3828c6ee22ec93f40db"
 dependencies = [
  "anyhow",
  "serde",
@@ -669,6 +669,15 @@ name = "lzma-rust2"
 version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef1d73c59a56771343712b22ea5615092c612c16ba291c0979e3105dfeec4890"
+dependencies = [
+ "sha2",
+]
+
+[[package]]
+name = "lzma-rust2"
+version = "0.26.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77b1ef24c57b441d91c7f70c72848ba55b1cf17838843d0a4ea75a9115284221"
 dependencies = [
  "sha2",
 ]
@@ -769,14 +778,14 @@ dependencies = [
 [[package]]
 name = "ok_converter_common"
 version = "0.3.0"
-source = "git+https://github.com/openkumite/ok_converter_common?branch=main#cc19c359461c9eb16e184420af8bfdf9e65a637e"
+source = "git+https://github.com/openkumite/ok_converter_common?branch=main#380e2a42ddd8ba530a5fa1e1ed745863bbb584ff"
 dependencies = [
  "anyhow",
  "chd",
  "flacenc",
  "flate2",
  "image",
- "lzma-rust2 0.25.0",
+ "lzma-rust2 0.26.1",
  "ruzstd",
  "serde_json",
  "sevenz-rust2",
@@ -787,7 +796,7 @@ dependencies = [
 [[package]]
 name = "ok_pak_assets"
 version = "0.1.0"
-source = "git+https://github.com/openkumite/ok_pak_common?branch=main#d353251d5b4e4159ea3942187f6139f91fb60688"
+source = "git+https://github.com/openkumite/ok_pak_common?branch=main#ca13ffa91c71aea5856f34746a0362dfe9a91652"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -806,7 +815,7 @@ dependencies = [
 [[package]]
 name = "ok_pak_common"
 version = "0.1.0"
-source = "git+https://github.com/openkumite/ok_pak_common?branch=main#d353251d5b4e4159ea3942187f6139f91fb60688"
+source = "git+https://github.com/openkumite/ok_pak_common?branch=main#ca13ffa91c71aea5856f34746a0362dfe9a91652"
 dependencies = [
  "anyhow",
  "glam",
@@ -820,7 +829,7 @@ dependencies = [
 [[package]]
 name = "ok_vf4_converter"
 version = "0.1.0"
-source = "git+https://github.com/openkumite/ok_vf4_converter?branch=main#6c964de62fb05f7fd051c7e917e65a986637d952"
+source = "git+https://github.com/openkumite/ok_vf4_converter?branch=main#4d15fa66eeaecf08537a7391cc45463bf75d15ee"
 dependencies = [
  "anyhow",
  "encoding_rs",
@@ -880,9 +889,9 @@ dependencies = [
 
 [[package]]
 name = "ppmd-rust"
-version = "1.5.2"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd4acc8d264ea385db64ccfdcdfd5909ee9eda0975666723d59f3bfec80b3611"
+checksum = "4edb17caef3dff99bf51ec861740f49c9f101414b977badc7799eaa8e3f5784c"
 
 [[package]]
 name = "proc-macro2"
@@ -991,15 +1000,15 @@ dependencies = [
 
 [[package]]
 name = "sevenz-rust2"
-version = "0.25.0"
+version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5e465701779cbc6d0d10cf907f175035cfdd50b8d3cb628d7f1f435ef02972f"
+checksum = "2ab5b2612d7dfdab380507d98c3264f332cd4a4a125de4d853f258c455acdbd0"
 dependencies = [
  "bzip2",
  "crc32fast",
  "flate2",
  "js-sys",
- "lzma-rust2 0.25.0",
+ "lzma-rust2 0.26.1",
  "ppmd-rust",
  "wasm-bindgen",
 ]

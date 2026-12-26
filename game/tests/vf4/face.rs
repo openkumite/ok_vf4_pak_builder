@@ -21,3 +21,24 @@ fn facial_nodes_match_ps2_captures() {
         }
     }
 }
+/// An entrance starts from the still face, whose parts lie where the head's own face does.
+#[test]
+fn pais_talking_face_sits_on_the_head() {
+    let Some(root) = std::env::var_os("OK_VF4_ASSETS") else { return };
+    let root = std::path::Path::new(&root);
+    let setup = vf4_pak::rules::setup(root, ["PAI", "LAU"], "ARE").unwrap();
+    for costume in 0..2 {
+        let rig = vf4_pak::rules::face::Rig::load(root, setup.fighters[0].char_id, costume).unwrap();
+        for entrance in ["PAI_TOJYO_A", "PAI_TOJYO_B", "PAI_TOJYO_C"] {
+            let id = setup.info(0, entrance).unwrap().face_motion.unwrap();
+            let (motion, _) = setup.motion(0, setup.name_of(0, id).unwrap()).unwrap();
+            let deltas = rig.deltas(&motion.ch, 1.0);
+            for part in ["n_miken", "n_mayu2_r", "n_mayu2_l", "n_lip1_r", "n_lip1_l", "n_ago", "n_kubi"] {
+                let off = deltas[rig.slot(part).unwrap()].length();
+                // The seam with the head's own skin, which moves with the neck, must not open.
+                assert!(part != "n_kubi" || off < 1e-6, "{entrance}: the neck is {off} m off the head");
+                assert!(off < 0.005, "{entrance}, costume {costume}: {part} is {off} m off the head");
+            }
+        }
+    }
+}

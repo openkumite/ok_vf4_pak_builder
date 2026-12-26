@@ -1621,8 +1621,8 @@ impl Fight {
                 }
             }
         }
-        for i in 0..if external { 1 } else { 2 } {
-            if active[i] {
+        for (i, &active) in active.iter().enumerate().take(if external { 1 } else { 2 }) {
+            if active {
                 self.branch(s, i);
             }
         }

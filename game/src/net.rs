@@ -411,9 +411,9 @@ mod tests {
         until(&mut rooms, |r| alike(r) && r.iter().all(|r| r.matches() == 1 && table(r).playing == Some(9)));
         // loaded one after the other: only then the clocks run; then the rollback's packets meet
         let mut nets: Vec<Net<u32>> = Vec::new();
-        for i in 0..3 {
-            assert!(!rooms[i].all_loaded());
-            nets.push(rooms[i].session().unwrap());
+        for room in &mut rooms {
+            assert!(!room.all_loaded());
+            nets.push(room.session().unwrap());
         }
         until(&mut rooms, |r| r.iter().all(Room::all_loaded));
         let mut games = [0u32; 3];

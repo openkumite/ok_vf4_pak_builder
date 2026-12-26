@@ -2,6 +2,7 @@
 use crate::rules as vf4;
 mod files;
 mod input;
+mod party;
 use crate::art;
 use crate::rules::{
     menu::{Action, Menu},
@@ -328,6 +329,9 @@ impl Front {
             } else {
                 self.description(p, self.menu.current().help);
             }
+        }
+        if self.menu.current().action == Some(6) {
+            p.text(at(32.0, 402.0), Align2::LEFT_BOTTOM, "RIGHT: 4 PLAYERS / ONLINE", FontId::proportional(screen.height() * 14.0 / 448.0), Color32::from_rgb(140, 0, 0));
         }
         p.text(at(478.0, 402.0), Align2::RIGHT_BOTTOM, if self.touch { "P: OK     G: BACK" } else { "ENTER: OK     ESC: BACK" }, FontId::proportional(screen.height() * 12.0 / 448.0), Color32::BLACK);
         let Some(v) = self.main.as_ref() else { return };
@@ -1221,8 +1225,8 @@ impl Front {
         }
     }
 
-    fn draw_selection(&mut self, p: &Painter) {
-        let Some(s) = self.selection.clone() else { return };
+    /// The character select's sky behind its lattice.
+    fn selector_sky(&mut self, p: &Painter) {
         p.rect_filled(p.screen, 0.0, Color32::BLACK);
         p.rect_filled(art::fit(p.screen), 0.0, Color32::WHITE);
         let now = self.now;
@@ -1242,6 +1246,12 @@ impl Front {
             }
         }
         self.set_frame_style(p, set, (Some(4), 6), [0.0; 2], [4.0, 1.6], Color32::WHITE);
+    }
+
+    fn draw_selection(&mut self, p: &Painter) {
+        let Some(s) = self.selection.clone() else { return };
+        let set = "dsp_selector";
+        self.selector_sky(p);
         if s.action != 6 {
             self.set_frame(p, set, Some(4), 1, [0.0, 0.0]);
         }
@@ -1374,7 +1384,6 @@ impl Front {
 
     /// `sel_chara_big_disp` 0x239930, the profile and `sel_chara_name_disp` 0x238a00 of one player's character.
     fn draw_choice(&mut self, p: &Painter, s: &Selection, side: usize, dual: bool) {
-        const ART: [&str; 16] = ["aki", "pai", "lau", "wol", "jef", "kag", "van", "goh", "sar", "jac", "shu", "lio", "aoi", "lei", "bra", "dur"];
         let set = "dsp_selector";
         let slot = s.slots[side];
         let motion = s.motion.sides[side];
@@ -1587,6 +1596,10 @@ impl Front {
 
 /// The characters' ids by their cells.
 const IDS: [usize; 16] = [0, 5, 2, 9, 4, 7, 12, 14, 1, 6, 3, 8, 10, 11, 15, 13];
+
+/// Their pictures' names, and their own.
+const ART: [&str; 16] = ["aki", "pai", "lau", "wol", "jef", "kag", "van", "goh", "sar", "jac", "shu", "lio", "aoi", "lei", "bra", "dur"];
+pub(crate) const NAMES: [&str; 16] = ["AKIRA", "PAI", "LAU", "WOLF", "JEFFRY", "KAGE-MARU", "VANESSA", "GOH", "SARAH", "JACKY", "SHUN DI", "LION", "AOI", "LEI-FEI", "BRAD", "DURAL"];
 
 /// Where a cell's portrait turns and its cursor stands.
 fn cell_at(slot: usize) -> [f32; 2] {

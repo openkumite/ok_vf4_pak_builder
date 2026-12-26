@@ -986,7 +986,12 @@ impl Scene {
         Ok(scene)
     }
 
-    pub fn step(&mut self, mut pads: [Buttons; 2]) {
+    pub fn step(&mut self, pads: [Buttons; 2]) {
+        self.advance(pads, |setup, fight, pads| fight.step(setup, pads));
+    }
+
+    /// One frame of everything, the fight's own by `run` (online: as many as it must).
+    pub fn advance(&mut self, mut pads: [Buttons; 2], run: impl FnOnce(&Setup, &mut Fight, [Buttons; 2])) {
         self.sounds.clear();
         if let Some(command) = &mut self.command {
             command.clock_tick();
@@ -1040,7 +1045,7 @@ impl Scene {
         let round = self.fight.round;
         let clock = (self.fight.phase, self.fight.pt);
         let before = [0, 1].map(|i| sounds::Heard::of(&self.fight.f[i]));
-        self.fight.step(&self.setup, pads);
+        run(&self.setup, &mut self.fight, pads);
         if let Some(wall) = &mut self.great_wall {
             wall.touch(&self.setup, &self.fight);
         }

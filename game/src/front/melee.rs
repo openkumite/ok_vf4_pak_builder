@@ -37,12 +37,12 @@ impl Four {
         let party = loader.party.take().context("no fighters loaded")?;
         let arena = loader.arena.take().context("no arena loaded")?;
         let json = |f: &str| kumite_fs::read(&root.join(f)).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).unwrap_or_default();
-        // `--humans N`: the first seats are players', the others the computer's.
-        let humans = arg(&loader.args, "--humans").map(|n| n.parse()).transpose().context("--humans needs a number")?.unwrap_or(1);
+        // `--humans 0,2`: the seats of players, the others are the computer's.
+        let humans = arg(&loader.args, "--humans").unwrap_or_else(|| "0".into());
         let level = arg(&loader.args, "--cpu-level").map(|n| n.parse()).transpose().context("--cpu-level needs a number")?.unwrap_or(2);
         let ai = json("gameplay/cpu_ai.json");
         let mut cpu: [Option<Cpu>; SEATS] = Default::default();
-        for (seat, cpu) in cpu.iter_mut().enumerate().skip(humans) {
+        for (seat, cpu) in cpu.iter_mut().enumerate().filter(|(seat, _)| !humans.split(',').any(|h| h == seat.to_string())) {
             let mut player = Cpu::new(&ai, party.data(seat).char_id, 1 + seat as u32).context("no CPU table in cpu_ai.json")?;
             // (a rank in the middle of Arcade's)
             player.set_rank(12, 4, level)?;
@@ -78,7 +78,7 @@ impl Four {
         self.advance(|party, melee| melee.step(party, pads));
     }
 
-    /// One frame of everything, the match's own by `run`.
+    /// One frame of everything, the match's own by `run` (online: as many as it must).
     pub fn advance(&mut self, run: impl FnOnce(&Party, &mut Melee)) {
         let look = |m: &Melee| (m.phase, m.pt);
         let (clock, round) = (look(&self.melee), self.melee.round);
@@ -155,7 +155,7 @@ impl Four {
     }
 
     /// `names`: who plays each seat.
-    pub fn overlay(&mut self, p: &Painter, names: [&str; SEATS]) {
+    pub fn overlay(&mut self, p: &Painter, names: [String; SEATS]) {
         let view = self.camera.projection(p.screen.width() / p.screen.height()) * self.camera.view();
         let size = p.screen.height() * 15.0 / 448.0;
         for (i, mark) in self.marks.into_iter().enumerate() {
@@ -166,7 +166,7 @@ impl Four {
             let x = p.screen.left() + p.screen.width() * (0.5 + 0.5 * at.x / at.w);
             let y = p.screen.top() + p.screen.height() * (0.5 - 0.5 * at.y / at.w);
             for (d, colour) in [(size * 0.08, Color32::BLACK), (0.0, SEAT_COLOURS[i])] {
-                p.text(pos2(x + d, y + d), Align2::CENTER_CENTER, names[i], FontId::proportional(size), colour);
+                p.text(pos2(x + d, y + d), Align2::CENTER_CENTER, &names[i], FontId::proportional(size), colour);
             }
         }
         if let Some(h) = &mut self.hud {

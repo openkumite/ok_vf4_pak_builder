@@ -654,8 +654,8 @@ impl Setup {
         let frame = (f.mot.f - 1.0 - delay).clamp(0.0, last);
         let lag = frame;
         let frame = if ahead { f.mot.f.clamp(0.0, last) } else { frame };
-        // shortcut: the rig's trig is the host's (std sinf / atan2f), not detmath: VF4 has no online play yet; port
-        // rig.rs onto libm before it does
+        // shortcut: the rig's trig is std's: alike online because every player's pak runs the same WASM; port rig.rs onto
+        // libm before a native build plays online
         let mut v = m.ch.sample(frame);
         if f.mot.mirror {
             rig::mirror(&mut v);

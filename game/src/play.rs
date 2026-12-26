@@ -15,6 +15,8 @@ use kumite_sdk::{button, Input, Key};
 use ok_pak_assets::sound::{Sound, Track};
 use std::path::{Path, PathBuf};
 
+mod party;
+
 fn play_music(track: Option<&Track>) {
     let path = track.map(|t| t.file.to_string_lossy().into_owned());
     kumite_sdk::music_file(track.zip(path.as_deref()).map(|(t, path)| kumite_sdk::MusicFile { path, gain: t.gain, looped: t.looped, start: t.start, loop_at: t.loop_at }));
@@ -117,6 +119,8 @@ pub struct Play {
     vs_profiles: [usize; 2],
     arcade: Option<vf4::arcade::Arcade>,
     pause: vf4::pause::Pause,
+    /// Four at this computer, or online: it has the pads, not the menus.
+    party: Option<Box<party::Party>>,
 }
 
 impl Play {
@@ -126,7 +130,7 @@ impl Play {
         if let Some(path) = arg(args, "--menu").filter(|p| p != "main") {
             menu.select_path(&path)?;
         }
-        let run = (has("--frames") || has("--shot")) && !has("--pads");
+        let run = (has("--frames") || has("--shot")) && !has("--pads") && !has("--online");
         let still = run && (has("--menu") || has("--title"));
         let mut play = Self {
             root: root.to_path_buf(),
@@ -154,10 +158,14 @@ impl Play {
             vs_profiles: [0, 1],
             arcade: None,
             pause: Default::default(),
+            party: None,
         };
         if run && !still {
             play.start_fight(args.to_vec());
             play.waits = 0;
+        } else if has("--online") {
+            play.open_menu();
+            play.open_online()?;
         } else if !has("--menu") {
             play.open_title();
         }
@@ -245,8 +253,9 @@ impl Play {
                 return Ok(());
             }
         };
-        if self.arcade.is_some() || self.fight_args.iter().any(|a| a == "--vs") {
-            scene.fight.enter(&scene.setup, self.enter, self.ticks);
+        if self.arcade.is_some() || self.versus {
+            let seed = arg(&self.fight_args, "--seed").map(|s| s.parse()).transpose().context("--seed needs a number")?.unwrap_or(self.ticks);
+            scene.fight.enter(&scene.setup, self.enter, seed);
             scene.aim(true);
         }
         if training.is_some() {
@@ -522,6 +531,11 @@ impl Play {
         if !front.main_ready(y != 0) {
             return Ok(());
         }
+        if key == Key::Right && front.menu.current().action == Some(6) {
+            cue(front.menu_sound("confirm"));
+            self.open_party();
+            return Ok(());
+        }
         let before = (front.menu.current().name.clone(), front.menu.current().title);
         front.notice = None;
         let action = if back(key) {
@@ -661,12 +675,16 @@ impl Play {
             match self.load(r) {
                 Err(e) if !self.run => {
                     self.loading = None;
+                    self.party = None;
                     self.refused(&e);
                     self.open_menu();
                     self.menu.selection = None;
                 }
                 done => done?,
             }
+        }
+        if self.party.is_some() {
+            return self.party_tick(input);
         }
         let mut pads = input.pads;
         if self.loading.is_none() {
@@ -693,12 +711,7 @@ impl Play {
         }
         self.before = pads;
         let choosing = self.choosing() || self.loading.is_some();
-        for (pad, blocked) in pads.iter_mut().zip(&mut self.blocked) {
-            // (a direction held on is the player's: only the buttons wait)
-            let held = *pad & !(button::UP | button::DOWN | button::LEFT | button::RIGHT);
-            *blocked = if choosing { held } else { *blocked & held };
-            *pad &= !*blocked;
-        }
+        self.block(&mut pads, choosing);
         if self.loading.is_some() {
             return Ok(());
         }
@@ -712,6 +725,16 @@ impl Play {
             self.fight_tick([pads[0], pads[1]].map(buttons))?;
         }
         Ok(())
+    }
+
+    /// What a menu's (`choosing`) buttons still held do not do in the fight.
+    fn block(&mut self, pads: &mut [u16; 4], choosing: bool) {
+        for (pad, blocked) in pads.iter_mut().zip(&mut self.blocked) {
+            // (a direction held on is the player's: only the buttons wait)
+            let held = *pad & !(button::UP | button::DOWN | button::LEFT | button::RIGHT);
+            *blocked = if choosing { held } else { *blocked & held };
+            *pad &= !*blocked;
+        }
     }
 
     fn title_tick(&mut self) {
@@ -830,6 +853,9 @@ impl Play {
             r.render_with(&nothing, &[], &[], &[], None, &[], None)?;
             draw_loading(&p, self.loading_picture.as_ref(), self.ticks.wrapping_sub(self.loading_since));
             self.waits = 0;
+        } else if self.party.is_some() && self.scene.is_none() && self.four.is_none() {
+            r.render_with(&nothing, &[], &[], &[], None, &[], None)?;
+            self.draw_party(&p);
         } else if let Some(title) = &self.title {
             r.render_with(&nothing, &[], &[], &[], None, &[], None)?;
             title.draw(&p);
@@ -838,14 +864,16 @@ impl Play {
             self.menu.draw(&p);
         } else if let Some(four) = &mut self.four {
             four.draw(r)?;
-            four.overlay(&p, ["1P", "2P", "3P", "4P"]);
-            self.menu.draw_pause(&p, self.pause);
+            four.overlay(&p, self.party.as_ref().map_or_else(|| ["1P", "2P", "3P", "4P"].map(String::from), |p| p.names()));
+            self.draw_party(&p);
         } else if let Some(s) = &mut self.scene {
             let training = s.training.as_ref();
             let show = !self.vs_session.showing_result && !training.is_some_and(|t| t.active());
             s.draw(r)?;
             s.overlay(&p, show);
             if self.run {
+            } else if self.party.is_some() {
+                self.draw_party(&p);
             } else if self.vs_session.showing_result {
                 self.menu.draw_vs_result(&p, &self.vs_session);
             } else if let Some(training) = &s.training {

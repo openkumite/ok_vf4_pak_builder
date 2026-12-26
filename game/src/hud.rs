@@ -81,15 +81,7 @@ impl From<&Fight> for Board {
 
 impl From<&Melee> for Board {
     fn from(m: &Melee) -> Self {
-        Self {
-            fighters: m.f.iter().map(|f| (f.hp, f.combo, f.wins, f.drinks)).collect(),
-            time: m.time,
-            phase: m.phase,
-            pt: m.pt,
-            round: m.round,
-            judge: m.verdict,
-            teams: m.rule == Rule::Teams,
-        }
+        Self { fighters: m.f.iter().map(|f| (f.hp, f.combo, f.wins, f.drinks)).collect(), time: m.time, phase: m.phase, pt: m.pt, round: m.round, judge: m.verdict, teams: m.rule == Rule::Teams }
     }
 }
 

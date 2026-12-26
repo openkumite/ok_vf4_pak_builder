@@ -4,6 +4,8 @@ mod art;
 pub mod front;
 mod hud;
 mod menu;
+mod net;
+mod party;
 mod play;
 pub mod rules;
 mod save;

@@ -61,7 +61,13 @@ pub fn setup_costumes(root: &Path, dirs: [&str; 2], code: &str, costumes: [usize
     let mut stage = fight::Stage::new(&common, code, floor_y);
     // (stages.json's ring kind: a pack without it has no breakable fences)
     let stages: Option<serde_json::Value> = kumite_fs::read(&root.join("gameplay/stages.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
-    stage.breakable = stages.as_ref().and_then(|v| v["stages"].as_array()?.iter().find(|x| x["code"].as_str() == Some(code)).map(|x| x["ring"]["kind"] == "breakable_fence")).unwrap_or(false);
+    if let Some(record) = stages.as_ref().and_then(|v| v["stages"].as_array()?.iter().find(|x| x["code"].as_str() == Some(code))) {
+        stage.breakable = record["ring"]["kind"] == "breakable_fence";
+        stage.index = record["index"].as_u64().unwrap_or(0) as usize;
+        stage.flights = record["flights"].as_array().into_iter().flatten().filter_map(|n| n.as_u64()).map(|n| n as usize).collect();
+    } else {
+        stage.breakable = false;
+    }
     Ok(fight::Setup { cameras: camera::Cameras::load(root)?, common, fighters: [a, b], scripts, stage })
 }
 

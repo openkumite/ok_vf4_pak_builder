@@ -1,12 +1,13 @@
 //! A fight of two of Evolution's fighters on one of its stages, by VF4's rules (`crate::rules`), and its picture from
 //! the converted models. Cross-fight uses the parts of it that draw one fighter or a stage.
 
+use crate::art;
 use crate::gpu::{Camera, Renderer, SkinVertex, SkinnedModel, StaticMesh, StaticVertex};
 use crate::rules as vf4;
 use crate::rules::fight::{Buttons, Fight, Setup};
 use anyhow::{Context, Result};
 use glam::{Mat4, Vec3};
-use kumite_sdk::ui::Painter;
+use kumite_sdk::ui::{pos2, Color32, Painter, Rect};
 use ok_pak_assets::vf4::{Blend, Model};
 use std::path::Path;
 use std::sync::Arc;
@@ -175,6 +176,8 @@ pub struct Scene {
     great_wall: Option<great_wall::GreatWall>,
     snow: Option<snow::Snow>,
     search_lights: Option<vf4::lighting::SearchLights>,
+    /// the fighters' light in the fight and in entrances and victory poses
+    lights: [Option<crate::gpu::StageLight>; 2],
     pub camera: Camera,
     pub vf4cam: Option<vf4::camera::Camera>,
     motion_camera: vf4::camera::MotionCamera,
@@ -413,6 +416,7 @@ pub struct Arena {
     great_wall: Option<great_wall::GreatWall>,
     snow: Option<snow::Snow>,
     camera: Camera,
+    lights: [Option<crate::gpu::StageLight>; 2],
     shadow_vec: Vec3,
 }
 
@@ -554,6 +558,8 @@ impl Arena {
         // (init_cam_etc 0x2178a0's nlPerspective: near 0.1, far 1000, PCSX2's 0x736374; NYC's sky stands 750 m away)
         camera.clip = Some((0.1, 1000.0));
         camera.light = light.as_ref().and_then(|v| rob_light(v, stage_code));
+        // (three arenas have a light of their own for the poses)
+        let lights = [camera.light, light.as_ref().and_then(|v| stage_light(v, stage_code, "ROB_LIGHT2")).or(camera.light)];
         camera.fog = light.as_ref().and_then(|v| stage_fog(v, stage_code));
         if camera.light.is_none() {
             crate::note!("no ROB_LIGHT for stage {stage_code} in gameplay/stage_light.json");
@@ -566,7 +572,7 @@ impl Arena {
             .find(|s| s["name"].as_str().and_then(|n| n.split(' ').next()) == Some(stage_code))
             .and_then(|s| s["shadow_vec"].as_array().map(|v| Vec3::from_slice(&v.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).chain([0.0; 3]).take(3).collect::<Vec<_>>())))
             .unwrap_or(Vec3::new(1.0, -1.0, 0.2));
-        Ok(Self { stage, fences, stage_animations, lighting, water, tunnel, great_wall, snow, camera, shadow_vec })
+        Ok(Self { stage, fences, stage_animations, lighting, water, tunnel, great_wall, snow, camera, lights, shadow_vec })
     }
 
     pub fn step(&mut self, setup: &Setup, fight: &Fight, hp: [i32; 2], phase: vf4::fight::Phase) {
@@ -777,7 +783,7 @@ impl Scene {
         let FightData { setup, models: [a, b], stage, stage_code, command_demo, command_mode } = data;
         let bodies = [a.upload(r, &setup.fighters[0]), b.upload(r, &setup.fighters[1])];
         let training = command_mode || args.iter().any(|a| a == "--training");
-        let Arena { stage, fences, stage_animations, lighting, water, tunnel, great_wall, snow, camera, shadow_vec } = Arena::upload(r, root, &stage_code, Some(&setup), training, stage)?;
+        let Arena { stage, fences, stage_animations, lighting, water, tunnel, great_wall, snow, camera, lights, shadow_vec } = Arena::upload(r, root, &stage_code, Some(&setup), training, stage)?;
         let mut fight = if training { Fight::training(&setup) } else { Fight::new(&setup) };
         if let Some(seconds) = arg(args, "--round-time") {
             fight.set_round_seconds(seconds.parse()?)?;
@@ -865,6 +871,7 @@ impl Scene {
             great_wall,
             snow,
             camera,
+            lights,
             vf4cam: None,
             motion_camera: Default::default(),
             shadow_vec,
@@ -921,7 +928,7 @@ impl Scene {
         let recorded = self.training.as_mut().and_then(|t| t.recorder.pads(&self.setup, &self.fight, pads[0]));
         if let Some(recorded) = recorded {
             pads = recorded;
-        } else if let Some(cpu) = self.cpu.as_mut().filter(|_| self.training.as_ref().is_none_or(|t| t.state == 3)) {
+        } else if let Some(cpu) = self.cpu.as_mut().filter(|_| self.fight.entrance.is_none() && self.training.as_ref().is_none_or(|t| t.state == 3)) {
             use crate::rules::cpu::{FWD, G};
             let p = cpu.pad(&self.fight.seen(&self.setup, 1));
             let (fw, bk) = (p & FWD != 0, p & 0x20 != 0);
@@ -1012,14 +1019,15 @@ impl Scene {
     /// the round's intro (set 1 sequences 1, 1 + the round, 11, 12) and the K.O. (sequence 16, the second K.O. 15); each
     /// motion's timeline `sound` events (snd_req_rob_act's port 1, se_fd: sounds.json `ids`) as its frame passes them.
     /// Hit, guard and deflection cues use the contact result and authored
-    /// overrides. Intro timing and wall/landing sound coverage remain open.
+    /// overrides. Wall/landing sound coverage remain open.
     fn sound_requests(&mut self, phase: vf4::fight::Phase, pt: i32, before: &[(String, f32); 2]) {
         use crate::rules::fight::Phase;
         let f = &self.fight;
         let mut want: Vec<(String, i64, i64)> = Vec::new();
         let sys = |seq: i64| ("SE_SYSTEM".to_string(), 1, seq);
         if f.phase == Phase::Ready {
-            for (at, seq) in [(1, 1), (30, 1 + i64::from(f.round)), (60, 11)] {
+            // (game_round_disp 0x22b650: at 120 and 60 of its 150 frames)
+            for (at, seq) in [(1, 1), (30, 1 + i64::from(f.round)), (90, 11)] {
                 if pt < at && f.pt >= at {
                     want.push(sys(seq));
                 }
@@ -1127,10 +1135,19 @@ impl Scene {
                 if let Some((eye, target, roll, fov)) = self
                     .setup
                     .info(w, &f.mot.name)
-                    .and_then(|m| self.setup.cameras.winner(self.setup.fighters[w].char_id, m.id, (f.mot.f - 1.0).max(0.0), self.setup.model_transform(w, f), f.mot.mirror))
+                    .and_then(|m| self.setup.cameras.winner(self.setup.fighters[w].char_id, m.id, (f.mot.f - 1.0).max(0.0), self.setup.model_transform(w, f), f.mot.mirror, &self.setup.stage))
                 {
                     shot = (eye, target, roll, fov);
                 }
+            }
+            let cameras = &self.setup.cameras;
+            let entrance = self.fight.entrance.as_ref();
+            if let Some(view) = entrance.and_then(|e| e.flight()).and_then(|(n, t)| cameras.flight(n, t)).or_else(|| {
+                let (i, pick) = entrance?.entering()?;
+                let f = &self.fight.f[i];
+                cameras.intro(self.setup.fighters[i].char_id, pick, (f.mot.f - 1.0).max(0.0), self.setup.model_transform(i, f), f.mot.mirror, &self.setup.stage)
+            }) {
+                shot = view;
             }
             // nlPerspective (0x1c74f0) at 45 degrees: 534.64 pixels a unit across, 579.41 (= 240 / tan 22.5) up (PCSX2
             // state 16's matrix 0x64a180), its middle at XYOFFSET's (256, 240) (the GS packets: 1792, 1808), so 16
@@ -1157,7 +1174,8 @@ impl Scene {
         let mut shown = Vec::new();
         // Free Training's original settings show the stage without fighters
         // or their shadows. Keep their frozen gameplay state for resuming.
-        let hide_fighters = self.training.as_ref().is_some_and(|t| t.active());
+        let hide_fighters = self.training.as_ref().is_some_and(|t| t.active()) || self.fight.entrance.as_ref().is_some_and(|e| e.flight().is_some());
+        self.camera.light = self.lights[usize::from(self.posing().is_some())];
         let mut count_plate = None;
         for i in 0..if hide_fighters { 0 } else { 2 } {
             let f = self.fight.displayed(i);
@@ -1249,13 +1267,13 @@ impl Scene {
             });
             shown.push([format!("hand_l_{}", s[0]), format!("hand_r_{}", s[1])]);
         }
-        let celebrating = self.fight.winner.filter(|&w| self.fight.f[w].state == vf4::fight::State::Win);
+        let posing = self.posing();
         let models: Vec<&SkinnedModel> = self
             .bodies
             .iter()
             .zip(&shown)
             .enumerate()
-            .filter(|(i, _)| celebrating.is_none_or(|w| *i == w))
+            .filter(|(i, _)| posing.is_none_or(|w| *i == w))
             .flat_map(|(i, (b, s))| {
                 let face = b
                     .talking
@@ -1298,10 +1316,30 @@ impl Scene {
         Ok(())
     }
 
+    /// The only fighter in the picture: the one entering or the winner in the victory pose.
+    fn posing(&self) -> Option<usize> {
+        let entering = self.fight.entrance.as_ref().and_then(|e| e.entering()).map(|(i, _)| i);
+        entering.or_else(|| self.fight.winner.filter(|&w| self.fight.f[w].state == vf4::fight::State::Win))
+    }
+
     /// The HUD over the picture, unless something covers it (`show`).
     pub fn overlay(&mut self, p: &Painter, show: bool) {
+        if let Some(e) = &self.fight.entrance {
+            // game_appose_disp's Console_Mask bars and the white between them, on its 480 lines
+            let picture = art::fit(p.screen);
+            let bar = |from: f32, to: f32, colour: Color32| {
+                let y = |line: f32| picture.top() + picture.height() * line / 480.0;
+                p.rect_filled(Rect::from_min_max(pos2(p.screen.left(), y(from)), pos2(p.screen.right(), y(to))), 0.0, colour);
+            };
+            let (black, white) = e.cover();
+            bar(60.0, 388.0, Color32::from_rgba_unmultiplied(240, 240, 240, (white * 255.0) as u8));
+            bar(0.0, 60.0, Color32::BLACK);
+            bar(388.0, 480.0, Color32::BLACK);
+            p.rect_filled(p.screen, 0.0, Color32::from_black_alpha((black * 255.0) as u8));
+            return;
+        }
+        let celebrating = self.posing().is_some();
         let Some(h) = &mut self.hud else { return };
-        let celebrating = self.fight.winner.is_some_and(|w| self.fight.f[w].state == vf4::fight::State::Win);
         if show && !celebrating && self.command.is_none() {
             h.draw(p, &self.fight);
         }

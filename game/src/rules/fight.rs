@@ -8,6 +8,7 @@
 use crate::rules as vf4;
 mod alignment;
 mod crossover;
+mod entrance;
 mod gaze;
 mod getup;
 mod recovery;
@@ -28,6 +29,11 @@ const ROUND_TIME: i32 = 30;
 const WINS: u32 = 2;
 const TAU: f32 = core::f32::consts::TAU;
 const PI: f32 = core::f32::consts::PI;
+
+pub use entrance::Entrance;
+
+/// Frames of the round's announcement before the fighters may move.
+pub const READY: i32 = 150;
 
 /// Pad bits as the game stores them (CMTR demos): G 1, P 2, K 4, forward 0x10, back 0x20, down 0x40, up 0x80.
 pub mod pad {
@@ -390,6 +396,10 @@ pub struct Stage {
     pub breakable: bool,
     /// ring-out motions: front, back, ..., down (ringout_motion_tables' main)
     pub ringout: Vec<String>,
+    /// its number in the original (33 on: VF4's versions)
+    pub index: usize,
+    /// the camera flights over it before a fight (`Cameras::flight`)
+    pub flights: Vec<usize>,
 }
 
 impl Stage {
@@ -472,6 +482,8 @@ impl Stage {
             wall: s["walls"]["plane_offset_max"].as_f64().unwrap_or(99.0) as f32,
             breakable: s["walls"]["breakable"].as_u64().is_some_and(|n| n > 0),
             ringout,
+            index: 0,
+            flights: Vec::new(),
         }
     }
 }
@@ -498,6 +510,8 @@ pub struct Fight {
     round_time: i32,
     pub round: u32,
     pub winner: Option<usize>,
+    /// What goes before the first round, while it lasts.
+    pub entrance: Option<Entrance>,
     pub frame: u64,
     training: bool,
     hs: i32,
@@ -878,6 +892,7 @@ impl Fight {
             round_time: ROUND_TIME * FPS,
             round: 1,
             winner: None,
+            entrance: None,
             frame: 0,
             training: false,
             hs: 0,
@@ -1392,6 +1407,10 @@ impl Fight {
 
     /// One 60 Hz step with both players' pads.
     pub fn step(&mut self, s: &Setup, pads: [Buttons; 2]) {
+        if self.entrance.is_some() {
+            self.entrance_step(s);
+            return;
+        }
         self.step_driver(s, pads, false);
     }
 
@@ -1658,7 +1677,8 @@ impl Fight {
         self.pt += 1;
         match self.phase {
             Phase::Ready => {
-                if self.pt >= 100 {
+                // (s_ctrl_timer, game_round_init 0x22b900)
+                if self.pt >= READY {
                     self.phase = Phase::Fight;
                     self.pt = 0;
                 }

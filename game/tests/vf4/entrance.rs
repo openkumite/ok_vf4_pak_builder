@@ -94,3 +94,23 @@ fn entrances_go_with_the_opponent() {
         assert!(first.len() > 1, "{first:?}");
     }
 }
+
+#[test]
+fn a_held_button_chooses_the_entrance() {
+    let Some(s) = setup(["SHN", "AKI"]) else { return };
+    if !s.stage.flights.iter().any(|&n| s.cameras.has_flight(n)) {
+        return;
+    }
+    let held = [Buttons { g: true, ..NONE[0] }, Buttons { p: true, ..NONE[0] }, Buttons { k: true, ..NONE[0] }];
+    for (pick, name) in ["SHUN_TOJYO_A", "SHUN_TOJYO_B", "SHUN_TOJYO_C"].into_iter().enumerate() {
+        for seed in 0..5 {
+            let mut f = Fight::new(&s);
+            f.enter(&s, [true; 2], seed);
+            while f.entrance.as_ref().unwrap().entering().is_none() {
+                f.step(&s, [held[pick], NONE[0]]);
+            }
+            assert_eq!(f.entrance.as_ref().unwrap().entering(), Some((0, pick)));
+            assert_eq!(f.f[0].mot.name, name);
+        }
+    }
+}

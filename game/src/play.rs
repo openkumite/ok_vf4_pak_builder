@@ -3,14 +3,14 @@
 //! once: `--player AKI --opponent LAU --stage ARE`, `--training`, `--command-training`, `--cpu`, `--vs`; `--p1 SCRIPT`,
 //! `--p2 SCRIPT` (`r*30,p,n*40`: l r u d g p k n held for so many frames); `--trace` logs every frame as JSON; or it
 //! shows `--menu PATH` (`main`, `Training/Free`) or `--title`.
-use crate::front::{arg, stream_music, stream_track, Scene};
+use crate::front::{arg, stream_music, stream_track, Loader, Scene};
 use crate::gpu::{Camera, Renderer};
 use crate::menu::{Front, Selection};
 use crate::rules::{self as vf4, fight::Buttons, menu::ROSTER};
 use crate::{art, note};
 use anyhow::{Context, Result};
 use glam::Vec3;
-use kumite_sdk::ui::{pos2, Align2, Color32, FontId, Painter, Texture};
+use kumite_sdk::ui::{pos2, Align2, Color32, FontId, Painter, Rect, Texture};
 use kumite_sdk::{button, Input, Key};
 use ok_pak_assets::sound::{Sound, Track};
 use std::path::{Path, PathBuf};
@@ -93,9 +93,10 @@ pub struct Play {
     title: Option<Title>,
     menu: Front,
     menu_active: bool,
-    /// The fight to load at the next tick, its loading picture shown: its options, and the training to go on with.
-    loading: Option<(Vec<String>, Option<vf4::training::Training>)>,
-    /// Ticks until it loads: the picture sets it to none.
+    /// The fight being loaded, and the training to go on with.
+    loading: Option<(Option<Loader>, Option<vf4::training::Training>)>,
+    loading_picture: Option<Texture>,
+    /// Ticks until its next step: the picture sets it to none.
     waits: u32,
     scene: Option<Scene>,
     fight_args: Vec<String>,
@@ -133,6 +134,7 @@ impl Play {
             menu,
             menu_active: has("--menu"),
             loading: None,
+            loading_picture: art::texture(&root.join("ui/scroll/nowloading2.png"), |_| {}),
             waits: 0,
             scene: None,
             fight_args: Vec::new(),
@@ -205,12 +207,29 @@ impl Play {
         self.vs_session.rematch();
         // (the previous fight goes first: a character select must not keep two sets of models)
         self.scene = None;
-        (self.loading, self.waits) = (Some((args, training)), 10);
+        self.fight_args = args;
+        (self.loading, self.waits) = (Some((None, training)), 10);
     }
 
-    fn load(&mut self, r: &Renderer, args: Vec<String>, training: Option<vf4::training::Training>) -> Result<()> {
-        self.fight_args = args;
-        let mut scene = Scene::load(r, &self.root, &self.fight_args)?;
+    /// One step of the loading, for a picture between two; all of it for a command line's run.
+    fn load(&mut self, r: &Renderer) -> Result<()> {
+        let Some((loader, training)) = &mut self.loading else { return Ok(()) };
+        if loader.is_none() {
+            *loader = Some(Loader::new(&self.fight_args)?);
+        }
+        let Some(loader) = loader else { return Ok(()) };
+        let mut scene = loop {
+            match loader.step(r, &self.root)? {
+                Some(scene) => break scene,
+                None if self.run => {}
+                None => {
+                    self.waits = 10;
+                    return Ok(());
+                }
+            }
+        };
+        let training = training.take();
+        self.loading = None;
         if self.arcade.is_some() || self.fight_args.iter().any(|a| a == "--vs") {
             scene.fight.enter(&scene.setup, self.enter, self.ticks);
             scene.aim(true);
@@ -600,11 +619,10 @@ impl Play {
             return Ok(());
         }
         self.waits = self.waits.saturating_sub(1);
-        if self.waits == 0
-            && let Some((args, training)) = self.loading.take()
-        {
-            match self.load(r, args, training) {
+        if self.waits == 0 && self.loading.is_some() {
+            match self.load(r) {
                 Err(e) if !self.run => {
+                    self.loading = None;
                     self.refused(&e);
                     self.open_menu();
                     self.menu.selection = None;
@@ -757,10 +775,9 @@ impl Play {
     pub fn draw(&mut self, r: &mut Renderer, size: [f32; 2]) -> Result<()> {
         let p = Painter::new(size);
         let nothing = Camera::new(Vec3::ZERO, Vec3::Z, 1.0);
-        if self.loading.is_some() {
+        if let Some((loader, _)) = &self.loading {
             r.render_with(&nothing, &[], &[], &[], None, &[], None)?;
-            p.rect_filled(p.screen, 0.0, Color32::from_rgb(10, 14, 24));
-            p.text(p.screen.center(), Align2::CENTER_CENTER, "Loading fight…", FontId::proportional(p.screen.height() * 0.04), Color32::WHITE);
+            draw_loading(&p, self.loading_picture.as_ref(), loader.as_ref().map_or(0.0, Loader::done));
             self.waits = 0;
         } else if let Some(title) = &self.title {
             r.render_with(&nothing, &[], &[], &[], None, &[], None)?;
@@ -785,6 +802,20 @@ impl Play {
         p.show();
         Ok(())
     }
+}
+
+/// The original's picture where loadmask_sprite_draw (0x1eb1f0) puts it on its 512 x 480 black screen. The bar under it
+/// is ours: the original has none.
+fn draw_loading(p: &Painter, picture: Option<&Texture>, done: f32) {
+    p.rect_filled(p.screen, 0.0, Color32::BLACK);
+    let v = art::fit(p.screen);
+    let at = |x: f32, y: f32| pos2(v.left() + v.width() * x / 512.0, v.top() + v.height() * y / 480.0);
+    if let Some(t) = picture {
+        p.image(t.id(), Rect::from_min_max(at(248.0, 360.0), at(504.0, 424.0)), art::WHOLE, Color32::WHITE);
+    }
+    let (left, right) = (254.0, 498.0);
+    p.rect_filled(Rect::from_min_max(at(left, 428.0), at(right, 432.0)), 0.0, Color32::from_rgb(24, 40, 64));
+    p.rect_filled(Rect::from_min_max(at(left, 428.0), at(left + (right - left) * done, 432.0)), 0.0, Color32::from_rgb(0, 220, 230));
 }
 
 impl Title {

@@ -751,39 +751,103 @@ impl FighterModels {
     }
 }
 
-struct FightData {
-    setup: Setup,
-    models: [FighterModels; 2],
-    stage: StageModel,
+/// A fight loading in steps, so that a picture between them can show how far it is.
+pub struct Loader {
+    args: Vec<String>,
+    codes: [String; 2],
     stage_code: String,
     command_demo: Option<u16>,
     command_mode: bool,
+    step: usize,
+    common: Option<(serde_json::Value, vf4::data::Common)>,
+    fighters: Vec<vf4::data::Fighter>,
+    setup: Option<Setup>,
+    models: Option<FighterModels>,
+    bodies: Vec<Body>,
+    stage: Option<StageModel>,
+    arena: Option<Arena>,
 }
 
-impl FightData {
-    fn read(root: &Path, args: &[String]) -> Result<Self> {
-        let p1 = arg(args, "--player").unwrap_or_else(|| "AKI".into()).to_uppercase();
+impl Loader {
+    /// Each step's share of the loading time, as measured on three fights.
+    const SHARES: [f32; 11] = [0.25, 0.13, 0.11, 0.02, 0.03, 0.02, 0.03, 0.02, 0.08, 0.23, 0.08];
+
+    pub fn new(args: &[String]) -> Result<Self> {
         let command_demo = arg(args, "--command-demo").map(|id| id.parse::<u16>()).transpose().context("--command-demo needs a CMTR move number")?;
         let command_mode = args.iter().any(|a| a == "--command-training") || command_demo.is_some();
-        let p2 = arg(args, "--opponent").unwrap_or_else(|| if command_mode { "DUR" } else { "LAU" }.into()).to_uppercase();
-        let stage_code = arg(args, "--stage").unwrap_or_else(|| if command_mode { "TRA1" } else { "ARE" }.into()).to_uppercase();
-        let setup = vf4::setup(root, [&p1, &p2], &stage_code)?;
-        let models = [FighterModels::read(&setup.fighters[0])?, FighterModels::read(&setup.fighters[1])?];
-        let stage = StageModel::read(root, &stage_code)?;
-        Ok(Self { setup, models, stage, stage_code, command_demo, command_mode })
+        let named = |name: &str, other: &str| arg(args, name).unwrap_or_else(|| other.into()).to_uppercase();
+        Ok(Self {
+            codes: [named("--player", "AKI"), named("--opponent", if command_mode { "DUR" } else { "LAU" })],
+            stage_code: named("--stage", if command_mode { "TRA1" } else { "ARE" }),
+            args: args.to_vec(),
+            command_demo,
+            command_mode,
+            step: 0,
+            common: None,
+            fighters: Vec::new(),
+            setup: None,
+            models: None,
+            bodies: Vec::new(),
+            stage: None,
+            arena: None,
+        })
+    }
+
+    /// How much of the loading is done, 0 to 1.
+    pub fn done(&self) -> f32 {
+        Self::SHARES[..self.step].iter().sum::<f32>() / Self::SHARES.iter().sum::<f32>()
+    }
+
+    /// The next step; the last one gives the fight.
+    pub fn step(&mut self, r: &Renderer, root: &Path) -> Result<Option<Scene>> {
+        const ORDER: &str = "the loading steps are in order";
+        match self.step {
+            0 => self.common = Some((vf4::manifest(root)?, vf4::data::Common::load(root)?)),
+            n @ 1..=2 => {
+                let (manifest, common) = self.common.as_ref().context(ORDER)?;
+                let costume = usize::from(n == 2 && self.codes[0] == self.codes[1]);
+                self.fighters.push(vf4::data::Fighter::load(root, manifest, common, &self.codes[n - 1], costume)?);
+            }
+            3 => {
+                let (manifest, common) = self.common.take().context(ORDER)?;
+                let fighters = std::mem::take(&mut self.fighters).try_into().ok().context(ORDER)?;
+                self.setup = Some(vf4::setup_of(root, &manifest, common, fighters, &self.stage_code)?);
+            }
+            4 | 6 => self.models = Some(FighterModels::read(&self.setup.as_ref().context(ORDER)?.fighters[self.bodies.len()])?),
+            5 | 7 => {
+                let fighter = &self.setup.as_ref().context(ORDER)?.fighters[self.bodies.len()];
+                self.bodies.push(self.models.take().context(ORDER)?.upload(r, fighter));
+            }
+            8 => self.stage = Some(StageModel::read(root, &self.stage_code)?),
+            9 => {
+                let training = self.command_mode || self.args.iter().any(|a| a == "--training");
+                self.arena = Some(Arena::upload(r, root, &self.stage_code, self.setup.as_ref(), training, self.stage.take().context(ORDER)?)?);
+            }
+            _ => return Scene::new(root, self).map(Some),
+        }
+        self.step += 1;
+        Ok(None)
     }
 }
 
 impl Scene {
     pub fn load(r: &Renderer, root: &Path, args: &[String]) -> Result<Self> {
-        Self::from_data(r, root, args, FightData::read(root, args)?)
+        let mut loader = Loader::new(args)?;
+        loop {
+            if let Some(scene) = loader.step(r, root)? {
+                return Ok(scene);
+            }
+        }
     }
 
-    fn from_data(r: &Renderer, root: &Path, args: &[String], data: FightData) -> Result<Self> {
-        let FightData { setup, models: [a, b], stage, stage_code, command_demo, command_mode } = data;
-        let bodies = [a.upload(r, &setup.fighters[0]), b.upload(r, &setup.fighters[1])];
+    /// The fight of a loader whose parts are all there.
+    fn new(root: &Path, loader: &mut Loader) -> Result<Self> {
+        let (args, stage_code) = (&loader.args, &loader.stage_code);
+        let (command_demo, command_mode) = (loader.command_demo, loader.command_mode);
+        let setup = loader.setup.take().context("no fighters loaded")?;
+        let bodies: [Body; 2] = std::mem::take(&mut loader.bodies).try_into().ok().context("no fighters' models loaded")?;
+        let Arena { stage, fences, stage_animations, lighting, water, tunnel, great_wall, snow, camera, lights, shadow_vec } = loader.arena.take().context("no arena loaded")?;
         let training = command_mode || args.iter().any(|a| a == "--training");
-        let Arena { stage, fences, stage_animations, lighting, water, tunnel, great_wall, snow, camera, lights, shadow_vec } = Arena::upload(r, root, &stage_code, Some(&setup), training, stage)?;
         let mut fight = if training { Fight::training(&setup) } else { Fight::new(&setup) };
         if let Some(seconds) = arg(args, "--round-time") {
             fight.set_round_seconds(seconds.parse()?)?;
@@ -809,7 +873,7 @@ impl Scene {
         } else {
             None
         };
-        let mut music = music(root, &stage_code, setup.fighters[0].char_id);
+        let mut music = music(root, stage_code, setup.fighters[0].char_id);
         let hud = crate::hud::Hud::load(root, [0, 1].map(|i| setup.fighters[i].char_id), training).map(|mut h| {
             h.wide = arg(args, "--hud").as_deref() != Some("original");
             h
@@ -858,7 +922,7 @@ impl Scene {
             .transpose()?;
         let command_front = command_mode.then(|| crate::menu::Front::load(root)).transpose()?;
         let mut scene = Self {
-            search_lights: vf4::lighting::SearchLights::load(root, &stage_code)?,
+            search_lights: vf4::lighting::SearchLights::load(root, stage_code)?,
             setup,
             fight,
             bodies,
@@ -1571,5 +1635,34 @@ mod tests {
         assert!(super::rob_light(&v, "ARE").is_none());
         // (an ambient alone: no light)
         assert_eq!(super::rob_light(&v, "NYC").unwrap().key, glam::Vec3::ZERO);
+    }
+}
+
+#[cfg(test)]
+mod loading_tests {
+    use super::*;
+
+    /// The bar only grows, each step moves it, and the last step gives the fight.
+    #[test]
+    fn a_fight_loads_in_steps() -> Result<()> {
+        let Some(root) = std::env::var_os("OK_VF4_ASSETS").map(std::path::PathBuf::from) else { return Ok(()) };
+        let renderer = Renderer { size: [320., 180.] };
+        let args = ["--player", "PAI", "--opponent", "PAI", "--stage", "ARE"].map(String::from);
+        let mut loader = Loader::new(&args)?;
+        let mut done = loader.done();
+        assert_eq!(done, 0.0);
+        let mut steps = 1;
+        let scene = loop {
+            if let Some(scene) = loader.step(&renderer, &root)? {
+                break scene;
+            }
+            assert!(loader.done() > done && loader.done() < 1.0, "step {steps}: {done} -> {}", loader.done());
+            done = loader.done();
+            steps += 1;
+        };
+        assert_eq!(steps, Loader::SHARES.len());
+        // (the same fighter twice: the second one's other costume)
+        assert_eq!([0, 1].map(|i| scene.setup.fighters[i].costume), [0, 1]);
+        Ok(())
     }
 }

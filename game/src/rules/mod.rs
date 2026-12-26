@@ -52,6 +52,11 @@ pub fn setup_costumes(root: &Path, dirs: [&str; 2], code: &str, costumes: [usize
     let common = data::Common::load(root)?;
     let a = data::Fighter::load(root, &m, &common, dirs[0], costumes[0])?;
     let b = data::Fighter::load(root, &m, &common, dirs[1], costumes[1])?;
+    setup_of(root, &m, common, [a, b], code)
+}
+
+/// The fight's setup from its loaded parts.
+pub fn setup_of(root: &Path, m: &serde_json::Value, common: data::Common, [a, b]: [data::Fighter; 2], code: &str) -> Result<fight::Setup> {
     let floor_y = m["stages"].as_array().into_iter().flatten().find(|s| s["code"].as_str() == Some(code)).and_then(|s| s["floor_y"].as_f64()).context("no such stage in the pack")? as f32;
     let scripts = [&a, &b].map(|fighter| {
         let mut script = ctrl::Script::new(&fighter.ctrl);

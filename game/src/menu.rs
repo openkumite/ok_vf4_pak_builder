@@ -7,6 +7,7 @@ use crate::rules::{
     menu::{Action, Menu},
     menu_animation::{approach, Cursor},
 };
+use crate::selector::{self, Motion};
 use anyhow::Context;
 use anyhow::Result;
 use kumite_sdk::ui::{pos2, Align2, Color32, FontId, Painter, Rect, Texture};
@@ -232,11 +233,11 @@ impl Front {
         }
     }
 
-    /// One tick of the main menu's movement.
-    pub fn step(&mut self) {
-        if self.selection.is_some() {
+    /// One tick of the main menu's movement or the character select's; true when the chosen fight starts.
+    pub fn step(&mut self) -> bool {
+        if let Some(s) = &mut self.selection {
             self.selection_started.get_or_insert(self.now);
-            return;
+            return s.step();
         }
         if self.selection_started.take().is_some() {
             self.enter_main();
@@ -245,6 +246,7 @@ impl Front {
         if let Some(v) = &mut self.main {
             v.step();
         }
+        false
     }
 
     pub fn draw(&mut self, p: &Painter) {
@@ -1221,7 +1223,6 @@ impl Front {
 
     fn draw_selection(&mut self, p: &Painter) {
         let Some(s) = self.selection.clone() else { return };
-        let slot = s.slots[s.side.min(1)];
         p.rect_filled(p.screen, 0.0, Color32::BLACK);
         p.rect_filled(art::fit(p.screen), 0.0, Color32::WHITE);
         let now = self.now;
@@ -1244,106 +1245,62 @@ impl Front {
         if s.action != 6 {
             self.set_frame(p, set, Some(4), 1, [0.0, 0.0]);
         }
-        const ART: [&str; 16] = ["aki", "pai", "lau", "wol", "jef", "kag", "van", "goh", "sar", "jac", "shu", "lio", "aoi", "lei", "bra", "dur"];
-        const IDS: [usize; 16] = [0, 5, 2, 9, 4, 7, 12, 14, 1, 6, 3, 8, 10, 11, 15, 13];
-        if s.action == 6 {
-            for side in 0..2 {
-                let slot = s.slots[side];
-                let entry = self.selector["characters"][IDS[slot]].clone();
-                let costume = usize::from(side == 1 && s.slots[0] == s.slots[1]);
-                let appearance = costume ^ entry["appearance_xor"].as_u64().unwrap_or(0) as usize;
-                let set = format!("sel_cha/sel_cha_{}_{}p", ART[slot], appearance + 1);
-                let scale = [if side == 0 { 0.75 } else { -0.75 }, 0.75];
-                for (part, frame, base) in [("figure", 1, [if side == 0 { 176.0 } else { 344.0 }, 220.5]), ("portrait", 0, [if side == 0 { 80.0 } else { 440.0 }, 299.0])] {
-                    if frame == 1 && s.ready[side] {
-                        continue;
-                    }
-                    let d = &entry["versus"][side][costume][part];
-                    let at = [base[0] + d[0].as_f64().unwrap_or(0.0) as f32 - 256.0, base[1] + d[1].as_f64().unwrap_or(0.0) as f32 - 224.0];
-                    self.set_frame_style(p, &set, (None, frame), at, scale, Color32::WHITE);
-                }
-                for (line, y) in [243.88, 273.91].into_iter().enumerate() {
-                    if let Some(frame) = entry["name_frames"][line].as_u64() {
-                        self.set_frame(p, "dsp_selector", Some(6), frame as usize, [if side == 0 { 183.2 - 256.0 } else { 329.0 - 256.0 }, y - 224.0]);
-                    }
-                }
-                self.set_frame(p, "dsp_selector", Some(5), if side == 0 { 1 } else { 3 }, [0.0; 2]);
-            }
-            self.set_frame(p, "dsp_selector", Some(4), 5, [0.0; 2]);
-            for side in 0..2 {
-                self.personal_panel(p, side, IDS[s.slots[side]], vf4::menu::ROSTER[s.slots[side]], self.profiles.selected(side, s.slots[side]));
-            }
+        // (the free Training's select shows both fighters too, the second as the computer's)
+        let dual = matches!(s.action, 6 | 8);
+        let motion = &s.motion;
+        if motion.opening < selector::OPENING {
+            self.draw_opening(p, &s);
         } else {
-            let entry = self.selector["characters"][IDS[slot]].clone();
-            let placement = |part: &str, fallback: [f32; 2]| -> [f32; 2] {
-                let base = &self.selector[format!("{part}_base")];
-                let delta = &entry["costumes"][0][part];
-                std::array::from_fn(|i| match (base[i].as_f64(), delta[i].as_f64()) {
-                    (Some(b), Some(d)) => (b + d) as f32 - [256.0, 224.0][i],
-                    _ => fallback[i],
-                })
+            for side in 0..2 {
+                if dual || side == s.side {
+                    self.draw_choice(p, &s, side, dual);
+                }
+            }
+            if dual {
+                self.set_frame(p, set, Some(4), 5, [0.0; 2]);
+            }
+            for side in 0..2 {
+                if s.action == 6 || side == s.side.min(usize::from(!dual)) {
+                    self.personal_panel(p, side, IDS[s.slots[side]], vf4::menu::ROSTER[s.slots[side]], self.profiles.selected(side, s.slots[side]));
+                }
+            }
+            self.set_frame(p, set, Some(4), 7, [0.0, 0.0]);
+            let holders = |slot: usize| (0..2).filter(move |&side| (dual || side == s.side) && s.slots[side] == slot);
+            let cell = |me: &mut Self, slot: usize| {
+                let roll = motion.rolls[slot];
+                let scale = selector::turned(roll);
+                let centre = cell_at(slot);
+                let offset = [(centre[0] - 256.0) * (1.0 - scale[0]), (centre[1] - 224.0) * (1.0 - scale[1])];
+                let blinks = holders(slot).any(|side| motion.sides[side].decided.is_some_and(|d| d < selector::DECIDED)) && motion.frame & 4 != 0;
+                let lit = holders(slot).next().is_some() && roll.iter().any(|&r| r >= 15);
+                let alpha = if blinks {
+                    0
+                } else if lit {
+                    255
+                } else {
+                    128
+                };
+                me.set_frame_style(p, set, (Some(10), slot + 32), offset, scale, Color32::WHITE);
+                me.set_frame_style(p, set, (Some(10), slot + usize::from(lit && !blinks) * 16), offset, scale, Color32::WHITE);
+                me.set_frame_style(p, set, (Some(11), slot), offset, scale, Color32::from_white_alpha(alpha));
             };
-            let figure = placement("figure", [168.0, -64.0]);
-            let portrait = placement("portrait", [48.0, 64.0]);
-            // Profile, large portrait and full-body picture come from the original
-            // selector atlases; no fight models need loading while browsing them.
-            self.set_frame(p, &format!("sel_cha/sel_cha_{}_1p", ART[slot]), None, 1, figure);
-            self.set_frame(p, &format!("sel_cha/sel_cha_{}_1p", ART[slot]), None, 0, portrait);
-            const PROFILE: [usize; 15] = [0, 10, 7, 14, 5, 6, 13, 3, 11, 4, 12, 9, 1, 8, 2];
-            // (Dural: no profile, her name one line)
-            if let Some(frame) = entry["profile_frame"].as_u64().map(|v| v as usize).or(PROFILE.get(slot).copied()) {
-                self.set_frame(p, set, Some(1), frame, [0.0, 0.0]);
+            (0..15).for_each(|slot| cell(self, slot));
+            self.set_frame(p, set, Some(4), 3, [0.0, 0.0]);
+            if s.over.is_none() {
+                self.draw_clock(p, &s, 255);
             }
-            self.set_frame(p, set, Some(1), 15, [0.0, 0.0]);
-            // Character-name frames from the Evolution table at 0x446960.
-            const NAMES: [usize; 15] = [0, 21, 15, 29, 11, 13, 27, 7, 23, 9, 25, 19, 2, 17, 4];
-            for (line, y) in [243.88, 273.91].into_iter().enumerate() {
-                if let Some(frame) = entry["name_frames"][line].as_u64().map(|v| v as usize).or(NAMES.get(slot).map(|n| n + line)) {
-                    self.set_frame(p, set, Some(6), frame, [183.2 - 256.0, y - 224.0]);
-                }
-            }
-            self.set_frame(p, set, Some(5), if s.side == 0 { 1 } else { 3 }, [0.0; 2]);
-        }
-        self.set_frame(p, set, Some(4), 7, [0.0, 0.0]);
-        let cell = |me: &mut Self, i: usize| {
-            let selected = if s.action == 6 { s.slots.contains(&i) } else { i == slot };
-            me.set_frame(p, set, Some(10), i + 32, [0.0, 0.0]);
-            me.set_frame(p, set, Some(10), i + usize::from(selected) * 16, [0.0, 0.0]);
-            me.set_frame_style(p, set, (Some(11), i), [0.0; 2], [1.0; 2], Color32::from_white_alpha(if selected { 255 } else { 128 }));
-        };
-        (0..15).for_each(|i| cell(self, i));
-        self.set_frame(p, set, Some(4), 3, [0.0, 0.0]);
-        // Dural is selectable here. Her portrait starts at y=300, covering
-        // the bottom of the retail clock. Fit both digits (or infinity)
-        // inside the visible part of the dial, centred on x=36.
-        let left = s.remaining_frames(self.now);
-        let mut timer = |frame, x: f32| {
-            self.set_frame_style(p, set, (Some(9), frame), [x - 256.0, 272.0 - 224.0], [0.8; 2], Color32::WHITE);
-        };
-        if let Some(frames) = left {
-            let seconds = frames / 60;
-            timer((seconds / 10) as usize, 16.4);
-            timer((seconds % 10) as usize, 30.0);
-        } else {
-            timer(10, 16.8);
+            // (Dural's cell, under the timer's circle on the PS2 where it stays locked: over it here)
+            cell(self, 15);
         }
         self.set_frame(p, set, Some(4), 2, [0.0, 0.0]);
-        // (Dural's cell, under the timer's circle on the PS2 where it stays locked: over it here)
-        cell(self, 15);
         self.set_frame(p, set, Some(8), 0, [0.0, 0.0]);
         self.set_frame(p, set, Some(8), 2, [0.0, 0.0]);
-        for side in 0..2 {
-            if s.action != 6 && side != s.side {
-                continue;
+        if motion.opening == selector::OPENING {
+            for side in 0..2 {
+                if dual || side == s.side {
+                    self.draw_cursor(p, &s, side, dual && s.slots[0] == s.slots[1]);
+                }
             }
-            let slot = s.slots[side];
-            let (x, y) = match slot {
-                15 => (52.0, 328.0),
-                s if s < 7 => (111.0 + s as f32 * 59.0, 328.0),
-                s => (52.0 + (s - 7) as f32 * 59.0, 385.0),
-            };
-            self.set_frame_style(p, set, (Some(5), 4), [x - 256.0, y - 224.0], [1.0; 2], if side == 0 { Color32::RED } else { Color32::BLUE });
-            self.set_frame(p, set, Some(5), if side == 0 { 5 } else { 6 }, [x - 256.0, y - 224.0]);
         }
         let screen = art::fit(p.screen);
         let at = |x, y| pos2(screen.left() + x * screen.width() / 512.0, screen.top() + y * screen.height() / 448.0);
@@ -1362,6 +1319,221 @@ impl Front {
                 }
             }
         }
+        if let Some(late) = s.over.and_then(|n| n.checked_sub(selector::DECIDED)) {
+            p.rect_filled(p.screen, 0.0, Color32::from_black_alpha((late as f32 / selector::FADE as f32 * 255.0) as u8));
+        }
+    }
+
+    /// Dural is selectable here. Her portrait starts at y=300, covering the bottom of the retail clock. Fit both digits
+    /// (or infinity) inside the visible part of the dial, centred on x=36.
+    fn draw_clock(&mut self, p: &Painter, s: &Selection, alpha: u8) {
+        let left = s.remaining_frames(self.now);
+        let mut digit = |frame, x: f32| {
+            self.set_frame_style(p, "dsp_selector", (Some(9), frame), [x - 256.0, 272.0 - 224.0], [0.8; 2], Color32::from_white_alpha(alpha));
+        };
+        if let Some(frames) = left {
+            let seconds = frames / 60;
+            digit((seconds / 10) as usize, 16.4);
+            digit((seconds % 10) as usize, 30.0);
+        } else {
+            digit(10, 16.8);
+        }
+    }
+
+    /// sel_a_common_tbl 0x43e490 and sel_a_charas_tbl 0x54ca00: the lattice, then the cells, their portraits and the clock.
+    fn draw_opening(&mut self, p: &Painter, s: &Selection) {
+        let set = "dsp_selector";
+        let t = s.motion.opening as f32;
+        let fade = |v: f32| Color32::from_white_alpha((v * 255.0) as u8);
+        if let Some([y, scale]) = selector::sampled(&[(0.0, [68.0, 0.2]), (5.0, [0.0, 1.0])], t) {
+            // (a frame's scale keeps its top, 64 below the screen's middle)
+            self.set_frame_style(p, set, (Some(4), 7), [0.0, y + 64.0 * (1.0 - scale)], [1.0, scale], Color32::WHITE);
+        }
+        for slot in 0..16 {
+            let turn = if slot < 7 { slot as f32 * 2.0 } else { (slot - 7) as f32 * 2.0 + 5.0 };
+            let turn = if slot == 15 { -2.0 } else { turn };
+            if let Some([alpha]) = selector::sampled(&[(15.0 + turn, [0.0]), (27.0 + turn, [0.8])], t).filter(|_| slot < 15) {
+                self.set_frame_style(p, set, (Some(10), slot + 32), [0.0; 2], [1.0; 2], fade(alpha));
+            }
+            if let Some([x, y, alpha]) = selector::sampled(&[(11.0 + turn, [78.0, -45.0, 0.1]), (19.0 + turn, [0.0, 0.0, 0.8])], t) {
+                self.set_frame_style(p, set, (Some(10), slot), [x, y], [1.0; 2], fade(alpha));
+            }
+            if let Some([alpha]) = selector::sampled(&[(17.0 + turn, [0.0]), (29.0 + turn, [0.6])], t) {
+                self.set_frame_style(p, set, (Some(11), slot), [0.0; 2], [1.0; 2], fade(alpha));
+            }
+        }
+        for (start, alpha) in [(12.0, 0.2), (6.0, 0.6), (0.0, 1.0)] {
+            if let Some([y]) = selector::sampled(&[(start, [219.0]), (start + 8.0, [-16.0]), (start + 10.0, [0.0])], t) {
+                self.set_frame_style(p, set, (Some(4), 3), [0.0, y], [1.0; 2], fade(alpha));
+            }
+        }
+        if let Some([alpha]) = selector::sampled(&[(25.0, [0.0]), (32.0, [1.0])], t) {
+            self.draw_clock(p, s, (alpha * 255.0) as u8);
+        }
+    }
+
+    /// `sel_chara_big_disp` 0x239930, the profile and `sel_chara_name_disp` 0x238a00 of one player's character.
+    fn draw_choice(&mut self, p: &Painter, s: &Selection, side: usize, dual: bool) {
+        const ART: [&str; 16] = ["aki", "pai", "lau", "wol", "jef", "kag", "van", "goh", "sar", "jac", "shu", "lio", "aoi", "lei", "bra", "dur"];
+        let set = "dsp_selector";
+        let slot = s.slots[side];
+        let motion = s.motion.sides[side];
+        let t = motion.t;
+        let entry = self.selector["characters"][IDS[slot]].clone();
+        let fade = |v: f32| Color32::from_white_alpha((v.clamp(0.0, 1.0) * 255.0) as u8);
+        let (size, mirror) = if dual { (0.75, if side == 0 { 1.0 } else { -1.0 }) } else { (1.0, 1.0) };
+        // The rings behind the character, those of the choice instead of them after it.
+        let centre = if dual { [if side == 0 { 155.0 } else { 525.0 }, 188.0] } else { [320.0, 208.0] };
+        let small = if dual { [if side == 0 { 232.0 } else { 448.0 }, 114.0] } else { [432.0, 104.0] };
+        let t = t as i32;
+        let rings = match motion.decided {
+            None => vec![(centre, selector::ring((0.5, 2.0), (18, 16.0), t - 14, 60)), (small, selector::ring((0.2, 0.8), (18, 20.0), t - 4, 60))],
+            // circle_disp 0x23a9b0
+            Some(d) => {
+                [0, 8, 16].map(|late| (centre, selector::ring((0.3, 2.0), (20, 16.0), d as i32 - late, 40).map(|(scale, alpha)| (scale, if d as i32 - late < 20 { 0.7 } else { alpha })))).to_vec()
+            }
+        };
+        for ([x, y], ring) in rings {
+            if let Some((scale, alpha)) = ring {
+                self.set_frame_style(p, set, (Some(4), 4), [x * 0.8 - 256.0, y * 0.92 - 224.0], [scale * size; 2], fade(alpha));
+            }
+        }
+        // (chara_big_*_disp return before the third frame)
+        if t >= 3 {
+            let costume = usize::from(dual && side == 1 && s.slots[0] == s.slots[1]);
+            let mixed = motion.recolour as f32 / selector::RECOLOUR as f32;
+            for (part, frame) in [("figure", 1), ("portrait", 0)] {
+                let base = match (dual, frame) {
+                    (true, 1) => [if side == 0 { 176.0 } else { 344.0 }, 220.5],
+                    (true, _) => [if side == 0 { 80.0 } else { 440.0 }, 299.0],
+                    (false, _) => std::array::from_fn(|i| self.selector[format!("{part}_base")][i].as_f64().unwrap_or([[300.0, 319.0], [428.0, 159.0]][frame][i]) as f32),
+                };
+                let (slide, alpha) = if frame == 1 { selector::figure(t as u32) } else { selector::portrait(t as u32) };
+                let mut copies = match (motion.decided, frame) {
+                    (None, _) => vec![(slide * mirror, 0.0, 1.0, alpha)],
+                    (Some(d), 1) => vec![(0.0, 0.0, 1.0, 1.0 - d as f32 / 45.0)],
+                    (Some(d), _) => {
+                        let (alpha, grown) = selector::chosen(d);
+                        let glow = 0.35 * (1.0 - grown);
+                        vec![(0.0, 0.0, 1.0, alpha), (-18.0 * size * grown * mirror, -20.0 * size * grown, 1.0 + 0.2 * grown, glow), (0.0, 0.0, 1.0, glow)]
+                    }
+                };
+                copies.retain(|c| c.3 > 0.0);
+                for (costume, share) in [(costume ^ 1, mixed), (costume, 1.0 - mixed)] {
+                    if share == 0.0 {
+                        continue;
+                    }
+                    let d = if dual { &entry["versus"][side][costume][part] } else { &entry["costumes"][costume][part] };
+                    let d = [0, 1].map(|i| d[i].as_f64().unwrap_or(0.0) as f32);
+                    let appearance = costume ^ entry["appearance_xor"].as_u64().unwrap_or(0) as usize;
+                    let art = format!("sel_cha/sel_cha_{}_{}p", ART[slot], appearance + 1);
+                    for &(x, y, scale, alpha) in &copies {
+                        let at = [base[0] + d[0] + x - 256.0, base[1] + d[1] + y - 224.0];
+                        self.set_frame_style(p, &art, (None, frame), at, [size * scale * mirror, size * scale], fade(alpha * share));
+                    }
+                }
+            }
+        }
+        if !dual {
+            const PROFILE: [usize; 15] = [0, 10, 7, 14, 5, 6, 13, 3, 11, 4, 12, 9, 1, 8, 2];
+            // (Dural: no profile, her name one line)
+            if let Some(frame) = entry["profile_frame"].as_u64().map(|v| v as usize).or(PROFILE.get(slot).copied()) {
+                self.set_frame_style(p, set, (Some(1), frame), [0.0; 2], [1.0; 2], fade((t - 10) as f32 / 40.0));
+            }
+            self.set_frame(p, set, Some(1), 15, [0.0, 0.0]);
+        }
+        self.draw_name(p, &entry, slot, if motion.decided.is_some() { 100.0 } else { t as f32 }, if !dual { [0.0, 36.0] } else { [[8.0, 42.0], [181.0, 42.0]][side] });
+        self.set_frame(p, set, Some(5), if side == 0 { 1 } else { 3 }, [0.0; 2]);
+    }
+
+    /// nike_emblem_*_tbl 0x54d4a0, first_name_*_tbl 0x54ced0 and family_name_*_tbl 0x54d170: each comes in with its echoes.
+    fn draw_name(&mut self, p: &Painter, entry: &Value, slot: usize, t: f32, offset: [f32; 2]) {
+        let set = "dsp_selector";
+        let at = |x: f32, y: f32| [(x + offset[0]) * 0.8 - 256.0, (y + offset[1]) * 0.91 - 224.0];
+        let fade = |v: f32| Color32::from_white_alpha((v * 255.0) as u8);
+        let emblem = |me: &mut Self, start: f32, keys: &[(f32, [f32; 2])]| {
+            if let Some([scale, alpha]) = selector::sampled(keys, t - start).filter(|v| v[1] > 0.0) {
+                me.set_frame_style(p, set, (Some(6), 31), at(229.0, 246.0), [scale; 2], fade(alpha));
+            }
+        };
+        emblem(self, 30.0, &[(0.0, [0.3, 0.0]), (20.0, [0.3, 0.8])]);
+        for start in [16.0, 13.0, 10.0] {
+            emblem(self, start, &[(5.0, [0.3, 0.0]), (13.0, [0.3, 0.64]), (15.0, [0.3133, 0.8]), (25.0, [0.38, 0.0])]);
+        }
+        // Character-name frames from the Evolution table at 0x446960.
+        const NAMES: [usize; 15] = [0, 21, 15, 29, 11, 13, 27, 7, 23, 9, 25, 19, 2, 17, 4];
+        let first = [(26.0, 0.4), (24.0, 0.6), (22.0, 0.8), (20.0, 1.0)];
+        let family = [(32.0, 0.6), (31.0, 0.8), (30.0, 1.0)];
+        for (line, echoes, from, frames, y) in [(0, &first[..], 277.0, 10.0, 232.0), (1, &family[..], 199.0, 5.0, 265.0)] {
+            let Some(frame) = entry["name_frames"][line].as_u64().map(|v| v as usize).or(NAMES.get(slot).map(|n| n + line)) else { continue };
+            for &(start, strength) in echoes {
+                // (an echo that has caught up lies under the name)
+                if strength < 1.0 && t >= start + frames {
+                    continue;
+                }
+                if let Some([x, alpha]) = selector::sampled(&[(start, [from, 0.0]), (start + frames, [229.0, 1.0])], t) {
+                    self.set_frame_style(p, set, (Some(6), frame), at(x, y), [1.0; 2], fade(alpha * strength));
+                }
+            }
+        }
+        emblem(self, 10.0, &[(4.0, [1.0, 0.0]), (5.0, [1.0, 0.7]), (15.0, [0.3, 0.1]), (16.0, [0.3, 0.0])]);
+    }
+
+    /// `sel_cursor_disp` 0x2390e0: it spins to the next cell with a trail, beats once and then glows.
+    fn draw_cursor(&mut self, p: &Painter, s: &Selection, side: usize, shared: bool) {
+        let motion = s.motion.sides[side];
+        let [x, y] = cell_at(s.slots[side]);
+        // sel_cursor1's tags: 1P, 2P, and the computer's in the free Training.
+        let tag = if side == 1 && s.action == 8 { 8 } else { 5 + side };
+        let ring = |me: &mut Self, frame: usize, at: [f32; 2], scale: f32, angle: f32, alpha: f32| {
+            let [r, g, b] = if frame == 9 {
+                [255; 3]
+            } else if side == 0 {
+                [255, 0, 0]
+            } else {
+                [0, 0, 255]
+            };
+            me.set_frame_turned(p, "dsp_selector", (5, frame), at, scale, angle, Color32::from_rgba_unmultiplied(r, g, b, (alpha.clamp(0.0, 1.0) * 255.0) as u8));
+        };
+        let left = motion.travel as f32;
+        if left > 26.0 {
+            let sign = if motion.way[0] + motion.way[1] < 0.0 { -1.0 } else { 1.0 };
+            for i in 0..6 {
+                let f = left - 26.0 - i as f32;
+                if f < 0.0 {
+                    break;
+                }
+                let at = [x - motion.way[0] * f / 10.0, y - motion.way[1] * f / 10.0];
+                let alpha = 0.5 - 0.05 * i as f32;
+                ring(self, 4, at, 0.5 + 0.5 * (f - 5.0).abs() / 6.0, std::f32::consts::PI * f / 10.0 * sign, alpha);
+                self.set_frame_style(p, "dsp_selector", (Some(5), tag), [at[0] - 256.0, at[1] - 224.0], [1.0; 2], Color32::from_white_alpha((alpha * 255.0) as u8));
+            }
+            return;
+        }
+        // Both on one cell share one white ring.
+        let frame = if shared { 9 } else { 4 };
+        if left > 0.0 {
+            ring(self, frame, [x, y], 1.0 + 0.5 * (26.0 - left) / 26.0, 0.0, 0.5 * (1.0 - (13.0 - left).abs() / 13.0));
+        } else if !shared || side == 0 {
+            ring(self, frame, [x, y], 1.0, 0.0, if motion.decided.is_some() { 0.7 } else { motion.pulse });
+        }
+        self.set_frame(p, "dsp_selector", Some(5), tag, [x - 256.0, y - 224.0]);
+    }
+
+    fn set_frame_turned(&mut self, p: &Painter, set: &str, (layout, frame): (usize, usize), at: [f32; 2], scale: f32, angle: f32, tint: Color32) {
+        let Some(data) = self.sets.get(set) else { return };
+        let sprites = cels(data, &data["layouts"][layout], frame, [-256.0, -224.0]);
+        let screen = art::fit(p.screen);
+        let (sin, cos) = angle.sin_cos();
+        for (file, src, d) in sprites {
+            let Some(t) = self.texture(&file) else { continue };
+            let [w, h] = t.size().map(|v| v as f32);
+            let corners = [(d[0], d[1]), (d[2], d[1]), (d[2], d[3]), (d[0], d[3])].map(|(x, y)| {
+                let (x, y) = (at[0] + (x * cos - y * sin) * scale, at[1] + (x * sin + y * cos) * scale);
+                pos2(screen.left() + x * screen.width() / 512.0, screen.top() + y * screen.height() / 448.0)
+            });
+            p.clipped(screen, || p.quad(t.id(), corners, Rect::from_min_max(pos2(src[0] / w, src[1] / h), pos2(src[2] / w, src[3] / h)), tint));
+        }
     }
 
     fn selector_menu(&mut self, p: &Painter, selection: &Selection, side: usize, row: usize) {
@@ -1379,7 +1551,6 @@ impl Front {
             let text = self.personal_text["strings"][index].as_str().unwrap_or("").to_owned();
             self.personal_label(p, &text, [x + 128.0, y], 0.5, if row == i { Color32::WHITE } else { Color32::BLACK });
         }
-        const IDS: [usize; 16] = [0, 5, 2, 9, 4, 7, 12, 14, 1, 6, 3, 8, 10, 11, 15, 13];
         let slot = selection.slots[side];
         let name = self.personal_text["strings"][21 + IDS[slot]].as_str().unwrap_or("").to_owned();
         for profile in 0..2 {
@@ -1414,6 +1585,18 @@ impl Front {
     }
 }
 
+/// The characters' ids by their cells.
+const IDS: [usize; 16] = [0, 5, 2, 9, 4, 7, 12, 14, 1, 6, 3, 8, 10, 11, 15, 13];
+
+/// Where a cell's portrait turns and its cursor stands.
+fn cell_at(slot: usize) -> [f32; 2] {
+    match slot {
+        15 => [52.0, 328.0],
+        s if s < 7 => [111.0 + s as f32 * 59.0, 328.0],
+        s => [52.0 + (s - 7) as f32 * 59.0, 385.0],
+    }
+}
+
 #[derive(Clone)]
 pub struct Selection {
     pub action: u8,
@@ -1421,6 +1604,9 @@ pub struct Selection {
     pub side: usize,
     pub ready: [bool; 2],
     pub menus: [Option<usize>; 2],
+    pub motion: Motion,
+    /// Frames since the last choice.
+    pub over: Option<u32>,
     /// Seconds since the game's start.
     started: f64,
     paused: f64,
@@ -1429,12 +1615,41 @@ pub struct Selection {
 
 impl Selection {
     pub fn new(action: u8, now: f64) -> Self {
-        Self { action, slots: [0, 14], side: 0, ready: [false; 2], menus: [None; 2], started: now, paused: 0.0, menu_started: None }
+        let mut s = Self { action, slots: [0; 2], side: 0, ready: [false; 2], menus: [None; 2], motion: Motion::new(), over: None, started: now, paused: 0.0, menu_started: None };
+        s.place([0, 14]);
+        s
+    }
+
+    /// Where the players start.
+    pub fn place(&mut self, slots: [usize; 2]) {
+        self.slots = slots;
+        self.motion = Motion::new();
+        (0..2).for_each(|side| self.motion.arrive(side, slots[side]));
+    }
+
+    pub fn decide(&mut self, side: usize) {
+        self.ready[side] = true;
+        self.motion.sides[side].decided.get_or_insert(0);
+    }
+
+    /// The last choice is made: the fight starts when it has been shown.
+    pub fn finish(&mut self) {
+        self.over.get_or_insert(0);
+    }
+
+    /// One frame; true on the one the fight starts on.
+    fn step(&mut self) -> bool {
+        let dual = matches!(self.action, 6 | 8);
+        let selected = [0, 1].map(|side| (dual || side == self.side).then_some(self.slots[side]));
+        self.motion.step(selected, [0, usize::from(dual && self.slots[0] == self.slots[1])]);
+        self.over = self.over.map(|n| n + 1);
+        self.over == Some(selector::DECIDED + selector::FADE)
     }
 
     pub fn select_button(&mut self, side: usize, now: f64) {
         if self.ready[side] {
             self.ready[side] = false;
+            self.motion.arrive(side, self.slots[side]);
         } else {
             self.open_menu(side, now);
         }

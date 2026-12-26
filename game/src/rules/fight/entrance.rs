@@ -22,7 +22,10 @@ const OTHERS: [[usize; 2]; 8] = [[0, 0], [1, 2], [1, 0], [2, 2], [0, 1], [1, 1],
 pub struct Entrance {
     /// The camera over the arena, until its flight ends.
     flight: Option<usize>,
-    /// Who enters with which of the three entrances, the next one last.
+    who: [bool; 2],
+    /// Each fighter's entrance when no button chooses it.
+    picks: [usize; 2],
+    /// Who enters with which of the three entrances, the next one last; chosen when the flight is over.
     order: Vec<(usize, usize)>,
     /// Frames of this flight or entrance.
     t: i32,
@@ -65,9 +68,21 @@ impl Fight {
     /// again). Without the pack's data for them the round begins at once.
     pub fn enter(&mut self, s: &Setup, who: [bool; 2], seed: u32) {
         self.seed = seed;
-        let mut picks = [0, 1].map(|_| (self.rand() * 3.0) as usize % 3);
-        let mut tried = [0; 2];
+        let picks = [0, 1].map(|_| (self.rand() * 3.0) as usize % 3);
         let flight = s.stage.flights.get((self.rand() * 4.0) as usize % 4).copied().filter(|&n| s.cameras.has_flight(n));
+        self.entrance = Some(Entrance { flight, who, picks, order: Vec::new(), t: 0, skipped: false, white: flight.is_some() });
+        if flight.is_none() {
+            self.choose_entrances(s, [Buttons::default(); 2]);
+        }
+    }
+
+    /// rob_appear_pose_init 0x2c5b70: a held G, P or K chooses the fighter's entrance.
+    fn choose_entrances(&mut self, s: &Setup, pads: [Buttons; 2]) {
+        let Some(Entrance { who, mut picks, .. }) = self.entrance else { return };
+        for (pick, pad) in picks.iter_mut().zip(pads) {
+            *pick = [pad.g, pad.p, pad.k].iter().position(|held| *held).unwrap_or(*pick);
+        }
+        let mut tried = [0; 2];
         // game_champion's entrance is first (rob_pose_check_double 0x2c4cf0)
         let mut order = [0, 1];
         if who == [true; 2] {
@@ -93,7 +108,11 @@ impl Fight {
         }
         let known = |i: usize| s.cameras.intros.get(s.fighters[i].char_id).and_then(|p| p.get(picks[i])).is_some_and(|p| s.name_of(i, p.motion).is_some_and(|n| s.motion(i, n).is_some()));
         let order: Vec<_> = order.into_iter().rev().filter(|&i| who[i] && known(i)).map(|i| (i, picks[i])).collect();
-        self.entrance = (flight.is_some() || !order.is_empty()).then_some(Entrance { flight, order, t: 0, skipped: false, white: flight.is_some() });
+        if order.is_empty() {
+            self.entrance = None;
+        } else if let Some(e) = &mut self.entrance {
+            e.order = order;
+        }
         self.begin_entrance(s);
     }
 
@@ -122,7 +141,7 @@ impl Fight {
         self.build(s, i);
     }
 
-    pub(super) fn entrance_step(&mut self, s: &Setup) {
+    pub(super) fn entrance_step(&mut self, s: &Setup, pads: [Buttons; 2]) {
         self.contact_pose = [None, None];
         self.contacts.clear();
         self.frame += 1;
@@ -141,17 +160,23 @@ impl Fight {
         if !over {
             return;
         }
-        if entering.is_some() {
-            e.order.pop();
-            e.white = false;
-        }
         e.flight = None;
         e.t = 0;
-        if e.skipped || e.order.is_empty() {
+        if e.skipped {
             self.entrance = None;
-            self.reset_round(s);
+        } else if entering.is_none() {
+            self.choose_entrances(s, pads);
         } else {
-            self.begin_entrance(s);
+            e.order.pop();
+            e.white = false;
+            if e.order.is_empty() {
+                self.entrance = None;
+            } else {
+                self.begin_entrance(s);
+            }
+        }
+        if self.entrance.is_none() {
+            self.reset_round(s);
         }
     }
 }

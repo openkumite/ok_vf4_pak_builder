@@ -1408,7 +1408,7 @@ impl Fight {
     /// One 60 Hz step with both players' pads.
     pub fn step(&mut self, s: &Setup, pads: [Buttons; 2]) {
         if self.entrance.is_some() {
-            self.entrance_step(s);
+            self.entrance_step(s, pads);
             return;
         }
         self.step_driver(s, pads, false);

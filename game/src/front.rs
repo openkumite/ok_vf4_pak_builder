@@ -998,6 +998,9 @@ impl Scene {
             let (fw, bk) = (p & FWD != 0, p & 0x20 != 0);
             let right = self.fight.toward_right(1);
             pads[1] = Buttons { left: if right { bk } else { fw }, right: if right { fw } else { bk }, up: p & 0x80 != 0, down: p & 0x40 != 0, g: p & G != 0, p: p & 2 != 0, k: p & 4 != 0 };
+        } else if self.cpu.is_some() && self.fight.entrance.is_some() {
+            // (against the computer only the player chooses an entrance)
+            pads[1] = Buttons::default();
         } else if let Some(training) = &mut self.training {
             // An explicit second-player script/pad still drives the dummy.
             if pads[1] == Buttons::default() {

@@ -418,6 +418,8 @@ pub struct Arena {
     tunnel: Option<dural::Tunnel>,
     great_wall: Option<great_wall::GreatWall>,
     snow: Option<snow::Snow>,
+    /// The top of what is walked on: snow and sand lie over the bare floor.
+    surface: f32,
     camera: Camera,
     lights: [Option<crate::gpu::StageLight>; 2],
     shadow_vec: Vec3,
@@ -441,6 +443,14 @@ impl StageModel {
     }
 }
 
+/// The top of the parts that only cover the floor, a hand high at most.
+fn covered(floor: f32, parts: impl Iterator<Item = impl Iterator<Item = f32>>) -> f32 {
+    parts
+        .map(|heights| heights.fold((f32::MAX, f32::MIN), |(low, high), y| (low.min(y), high.max(y))))
+        .filter(|&(low, high)| low > floor - 0.2 && high < floor + 0.2)
+        .fold(floor, |top, (_, high)| top.max(high))
+}
+
 impl Arena {
     pub fn load(r: &Renderer, root: &Path, stage_code: &str, setup: &Setup, training: bool) -> Result<Self> {
         Self::upload(r, root, stage_code, Some(setup), training, StageModel::read(root, stage_code)?)
@@ -450,12 +460,7 @@ impl Arena {
     pub fn preview(r: &Renderer, root: &Path, code: &str) -> Result<(Self, f32)> {
         let model = StageModel::read(root, code)?;
         let floor = model.record["floor_y"].as_f64().context("missing stage floor")? as f32;
-        let mut arena = Self::upload(r, root, code, None, false, model)?;
-        if code.starts_with("VF1_") {
-            // The panoramic scenery on these rings is about 3 km away.
-            arena.camera.clip = Some((0.1, 5000.));
-        }
-        Ok((arena, floor))
+        Ok((Self::upload(r, root, code, None, false, model)?, floor))
     }
     fn upload(r: &Renderer, root: &Path, stage_code: &str, setup: Option<&Setup>, training: bool, stage_model: StageModel) -> Result<Self> {
         let StageModel { record, model: st } = stage_model;
@@ -543,6 +548,7 @@ impl Arena {
         let tunnel = dural::Tunnel::load(r, root, stage_code)?;
         let great_wall = great_wall::GreatWall::load(r, root, stage_code, floor, training)?;
         let snow = snow::Snow::load(r, root, stage_code, floor)?;
+        let surface = snow.as_ref().map_or_else(|| covered(floor, stage_parts.iter().map(|p| p.vertices.iter().map(|v| v.pos[1]))), snow::Snow::surface_top);
         let reflection = reflections::receivers(r, stage_code, &stage_parts, floor);
         let water = reflections::WaterSurface::load(r, root, stage_code, floor)?;
         let reflection_height = water.as_ref().map(|w| w.height()).or_else(|| reflection.is_some().then_some(floor));
@@ -559,7 +565,8 @@ impl Arena {
         camera.reflection = reflection_height;
         camera.refraction = water.is_some();
         // (init_cam_etc 0x2178a0's nlPerspective: near 0.1, far 1000, PCSX2's 0x736374; NYC's sky stands 750 m away)
-        camera.clip = Some((0.1, 1000.0));
+        // (the panoramas around VF1's rings stand 3 km away)
+        camera.clip = Some((0.1, if stage_code.starts_with("VF1_") { 5000. } else { 1000. }));
         camera.light = light.as_ref().and_then(|v| rob_light(v, stage_code));
         // (three arenas have a light of their own for the poses)
         let lights = [camera.light, light.as_ref().and_then(|v| stage_light(v, stage_code, "ROB_LIGHT2")).or(camera.light)];
@@ -575,7 +582,7 @@ impl Arena {
             .find(|s| s["name"].as_str().and_then(|n| n.split(' ').next()) == Some(stage_code))
             .and_then(|s| s["shadow_vec"].as_array().map(|v| Vec3::from_slice(&v.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).chain([0.0; 3]).take(3).collect::<Vec<_>>())))
             .unwrap_or(Vec3::new(1.0, -1.0, 0.2));
-        Ok(Self { stage, fences, stage_animations, lighting, water, tunnel, great_wall, snow, camera, lights, shadow_vec })
+        Ok(Self { stage, fences, stage_animations, lighting, water, tunnel, great_wall, snow, surface, camera, lights, shadow_vec })
     }
 
     pub fn step(&mut self, setup: &Setup, fight: &Fight, hp: [i32; 2], phase: vf4::fight::Phase) {
@@ -641,9 +648,8 @@ impl Arena {
         // The mixed match can face the foreground scaffolding from outside the
         // native camera paths. Keep geometry above the floor out of its view.
         // The raised banks are part of the floor. A cut at the bare stone
-        // height punches holes into the snow between the camera and fighters.
-        let surface = self.snow.as_ref().map_or(floor, snow::Snow::surface_top);
-        cam.cutaway = Some((pair.map(|p| p.with_y(surface)), 0.35));
+        // height punches holes into the snow or sand between the camera and fighters.
+        cam.cutaway = Some((pair.map(|p| p.with_y(self.surface)), 0.35));
         cam.cutaway_all = true;
         cam.shadow = Some(crate::gpu::Shadow { toward: -self.shadow_vec.normalize_or(Vec3::NEG_Y), floor, colour: Vec3::ZERO, alpha: Some(0.2), around: Some(pair.map(|p| p.with_y(floor))) });
     }
@@ -877,7 +883,7 @@ impl Scene {
         let (command_demo, command_mode) = (loader.command_demo, loader.command_mode);
         let setup = loader.setup.take().context("no fighters loaded")?;
         let bodies: [Body; 2] = std::mem::take(&mut loader.bodies).try_into().ok().context("no fighters' models loaded")?;
-        let Arena { stage, fences, stage_animations, lighting, water, tunnel, great_wall, snow, camera, lights, shadow_vec } = loader.arena.take().context("no arena loaded")?;
+        let Arena { stage, fences, stage_animations, lighting, water, tunnel, great_wall, snow, camera, lights, shadow_vec, .. } = loader.arena.take().context("no arena loaded")?;
         let training = command_mode || args.iter().any(|a| a == "--training");
         let mut fight = if training { Fight::training(&setup) } else { Fight::new(&setup) };
         if let Some(seconds) = arg(args, "--round-time") {
@@ -1520,6 +1526,12 @@ fn scenery_specular(root: &Path, code: &str) -> Result<Vec<(Vec3, Vec3)>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ripples_of_sand_are_floor_and_a_fence_is_not() {
+        let parts = [vec![2.6, 4.0], vec![3.93, 4.12], vec![3.95, 5.]];
+        assert_eq!(super::covered(4., parts.iter().map(|p| p.iter().copied())), 4.12);
+        assert_eq!(super::covered(4., [[2.6, 4.]].iter().map(|p| p.iter().copied())), 4.);
+    }
     #[test]
     fn character_voice_uses_own_bank_seat_and_stream_table() {
         use serde_json::json;

@@ -5,7 +5,7 @@ use crate::rules::lighting::{Environment, LocalLight, SearchLights};
 
 pub(super) struct Lighting {
     data: Environment,
-    search: Option<SearchLights>,
+    pub(super) search: Option<SearchLights>,
     code: String,
     ticks: u64,
     surfaces: Vec<(usize, ok_pak_assets::vf4::Part)>,
@@ -27,7 +27,7 @@ struct Beam {
 
 impl Lighting {
     pub(super) fn load(r: &Renderer, root: &Path, code: &str, parts: &[&ok_pak_assets::vf4::Part], base: Option<crate::gpu::StageLight>, fence_group: Option<u64>) -> Result<Option<Self>> {
-        if !matches!(code, "NYC" | "SUI" | "ARE" | "ROM" | "YAM") && !parts.iter().any(|p| p.specular.iter().any(|v| *v > 0.0)) {
+        if !matches!(code, "NYC" | "NYC_OLD" | "SUI" | "ARE" | "ROM" | "YAM") && !parts.iter().any(|p| p.specular.iter().any(|v| *v > 0.0)) {
             return Ok(None);
         }
         let Some(data) = Environment::load(root)? else { return Ok(None) };
@@ -41,7 +41,7 @@ impl Lighting {
             .collect();
         let specular = super::scenery_specular(root, code)?;
         let mut beams = Vec::new();
-        if code == "NYC" {
+        if matches!(code, "NYC" | "NYC_OLD") {
             let model = Model::from_glb(&kumite_fs::read(&root.join(&data.beams.beam_file))?)?;
             for scenery in [false, true] {
                 let groups = if scenery { data.beams.scenery_beam_groups } else { data.beams.fighter_beam_groups };
@@ -87,7 +87,7 @@ impl Lighting {
         if let Some((_, age)) = self.destruction.as_ref().and_then(|d| d.statues.as_ref()).and_then(|s| s.active) {
             lights.extend(self.data.programs[5].sample(age as u64));
         }
-        if self.code == "NYC" {
+        if matches!(self.code.as_str(), "NYC" | "NYC_OLD") {
             if let Some(search) = &self.search {
                 for (side, centre) in centres.iter().enumerate() {
                     lights.push(LocalLight {

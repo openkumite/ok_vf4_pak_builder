@@ -188,6 +188,7 @@ pub struct Scene {
     motion_camera: vf4::camera::MotionCamera,
     /// the way the fighters' shadows fall on this stage (its record's +0x3c, `set_shadow_vec` 0x2b4200)
     shadow_vec: Vec3,
+    shadow_strength: f32,
     /// `--cpu`: P2 the CPU (crate::rules::cpu)
     cpu: Option<vf4::cpu::Cpu>,
     pub training: Option<vf4::training::Training>,
@@ -429,6 +430,35 @@ pub struct Arena {
     camera: Camera,
     lights: [Option<crate::gpu::StageLight>; 2],
     shadow_vec: Vec3,
+    shadow_strength: f32,
+}
+
+/// How much the fighters' shadows darken the floor of `code`. The original (disp_stencil_screen 0x1e9a40) takes one
+/// colour, g_shadow_col 0x46ca70, off the picture; here it is that colour's share of the floor's own brightness.
+/// shortcut: a share, not a subtraction (light and dark parts of one floor differ), until the renderer can subtract
+fn shadow_strength(code: &str) -> f32 {
+    match code {
+        "WAV" | "VIP" => 0.,
+        "CAS" => 0.16,
+        "DUR" | "DUR_OLD" | "EDT" | "TRA1" | "TRA2" | "TRA3" | "TRA4" | "VF1_01" | "VF1_02" => 0.21,
+        "ARE_OLD" | "BAN" | "CAS_OLD" | "VF1_04" | "VF1_05" | "VF1_08" | "VF1_09" => 0.28,
+        "VF1_06" | "VF1_07" => 0.37,
+        "CAV_OLD" | "HBR" | "HBR_OLD" | "ROM" | "ROM_OLD" | "SUI" => 0.46,
+        "BAN_OLD" | "CAV" | "GDN_OLD" | "NOH" | "NOH_OLD" | "SUI_OLD" => 0.55,
+        "ARE" | "DJO_OLD" | "GDN" | "UMI" => 0.7,
+        "DJO" | "NYC" | "NYC_OLD" | "UMI_OLD" | "VF1_03" | "YAM" | "YAM_OLD" => 0.9,
+        _ => 0.2,
+    }
+}
+
+/// The arena's light on a fighter at `centre` with the searchlight of its side, and the way to that light.
+fn searched(lights: &vf4::lighting::SearchLights, mut base: crate::gpu::StageLight, camera: &Camera, side: usize, (centre, tilt): (Vec3, i16)) -> (crate::gpu::StageLight, Vec3) {
+    let view = camera.eye - camera.target;
+    let light = lights.fighter(side, centre, vf4::lighting::angle(view.x, view.z), tilt);
+    base.ambient *= light.ambient_scale;
+    base.key = light.color;
+    base.toward = light.toward;
+    (base, Vec3::from(lights.positions[side]) - centre)
 }
 
 pub fn read_model(path: &Path) -> Result<Model> {
@@ -589,7 +619,7 @@ impl Arena {
             .find(|s| s["name"].as_str().and_then(|n| n.split(' ').next()) == Some(stage_code))
             .and_then(|s| s["shadow_vec"].as_array().map(|v| Vec3::from_slice(&v.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).chain([0.0; 3]).take(3).collect::<Vec<_>>())))
             .unwrap_or(Vec3::new(1.0, -1.0, 0.2));
-        Ok(Self { stage, fences, stage_animations, lighting, water, tunnel, great_wall, scenery, snow, surface, camera, lights, shadow_vec })
+        Ok(Self { stage, fences, stage_animations, lighting, water, tunnel, great_wall, scenery, snow, surface, camera, lights, shadow_vec, shadow_strength: shadow_strength(stage_code) })
     }
 
     pub fn step(&mut self, setup: &Setup, fight: &Fight, hp: [i32; 2], phase: vf4::fight::Phase) {
@@ -660,6 +690,11 @@ impl Arena {
         }
     }
 
+    /// A fighter's own light in an arena with searchlights, and the way its shadow falls from.
+    pub fn searchlight(&self, camera: &Camera, side: usize, anchor: (Vec3, i16)) -> Option<(crate::gpu::StageLight, Vec3)> {
+        Some(searched(self.lighting.as_ref()?.search.as_ref()?, self.camera.light?, camera, side % 2, anchor))
+    }
+
     pub fn camera(&self, cam: &mut Camera, pair: [Vec3; 2], floor: f32) {
         cam.gamma = self.camera.gamma;
         cam.reflection = self.camera.reflection;
@@ -673,7 +708,8 @@ impl Arena {
         // height punches holes into the snow or sand between the camera and fighters.
         cam.cutaway = Some((pair.map(|p| p.with_y(self.surface)), 0.35));
         cam.cutaway_all = true;
-        cam.shadow = Some(crate::gpu::Shadow { toward: -self.shadow_vec.normalize_or(Vec3::NEG_Y), floor, colour: Vec3::ZERO, alpha: Some(0.2), around: Some(pair.map(|p| p.with_y(floor))) });
+        cam.shadow =
+            Some(crate::gpu::Shadow { toward: -self.shadow_vec.normalize_or(Vec3::NEG_Y), floor, colour: Vec3::ZERO, alpha: Some(self.shadow_strength), around: Some(pair.map(|p| p.with_y(floor))) });
     }
 
     pub fn meshes(&mut self, r: &Renderer, setup: &Setup, fight: &Fight, eye: Vec3) -> Vec<&StaticMesh> {
@@ -909,7 +945,8 @@ impl Scene {
         let (command_demo, command_mode) = (loader.command_demo, loader.command_mode);
         let setup = loader.setup.take().context("no fighters loaded")?;
         let bodies: [Body; 2] = std::mem::take(&mut loader.bodies).try_into().ok().context("no fighters' models loaded")?;
-        let Arena { stage, fences, stage_animations, lighting, water, tunnel, great_wall, scenery, snow, camera, lights, shadow_vec, .. } = loader.arena.take().context("no arena loaded")?;
+        let Arena { stage, fences, stage_animations, lighting, water, tunnel, great_wall, scenery, snow, camera, lights, shadow_vec, shadow_strength, .. } =
+            loader.arena.take().context("no arena loaded")?;
         let training = command_mode || args.iter().any(|a| a == "--training");
         let mut fight = if training { Fight::training(&setup) } else { Fight::new(&setup) };
         if let Some(seconds) = arg(args, "--round-time") {
@@ -1003,6 +1040,7 @@ impl Scene {
             vf4cam: None,
             motion_camera: Default::default(),
             shadow_vec,
+            shadow_strength,
             cpu,
             training,
             command,
@@ -1210,10 +1248,8 @@ impl Scene {
                 shot = view;
             }
             film(&mut self.camera, shot);
-            // (the shadows' darkening read off PCSX2's TRA1, the floor 0.8 of its lit colour under them) shortcut: the
-            // colour disp_shadow_mesh 0x2b4b60 draws with is not read; take it from El3D's packets
             let around = [a, b].map(|p| Vec3::new(p.x, floor, p.z));
-            self.camera.shadow = Some(crate::gpu::Shadow { toward: -self.shadow_vec.normalize_or(Vec3::NEG_Y), floor, colour: Vec3::ZERO, alpha: Some(0.2), around: Some(around) });
+            self.camera.shadow = Some(crate::gpu::Shadow { toward: -self.shadow_vec.normalize_or(Vec3::NEG_Y), floor, colour: Vec3::ZERO, alpha: Some(self.shadow_strength), around: Some(around) });
         }
     }
 
@@ -1231,15 +1267,7 @@ impl Scene {
         let mut count_plate = None;
         for i in 0..if hide_fighters { 0 } else { 2 } {
             let f = self.fight.displayed(i);
-            let lighting = self.search_lights.as_ref().zip(self.camera.light).map(|(lights, mut base)| {
-                let (centre, tilt) = self.setup.light_anchor(i, f);
-                let view = self.camera.eye - self.camera.target;
-                let light = lights.fighter(i, centre, vf4::lighting::angle(view.x, view.z), tilt);
-                base.ambient *= light.ambient_scale;
-                base.key = light.color;
-                base.toward = light.toward;
-                (base, Vec3::from(lights.positions[i]) - centre)
-            });
+            let lighting = self.search_lights.as_ref().zip(self.camera.light).map(|(lights, base)| searched(lights, base, &self.camera, i, self.setup.light_anchor(i, f)));
             let mut worlds = self.setup.pose(i, f);
             let data = &self.setup.fighters[i];
             if i == 1

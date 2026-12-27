@@ -127,7 +127,7 @@ impl Four {
         film(&mut self.camera, (c.eye - ahead * self.back, c.target, 0.0, c.fov));
         let corner = |pick: fn(Vec3, Vec3) -> Vec3| m.f.iter().map(|f| f.pos).reduce(pick).unwrap_or_default().with_y(floor);
         let around = Some([corner(Vec3::min), corner(Vec3::max)]);
-        self.camera.shadow = Some(crate::gpu::Shadow { toward: -self.arena.shadow_vec.normalize_or(Vec3::NEG_Y), floor, colour: Vec3::ZERO, alpha: Some(0.2), around });
+        self.camera.shadow = Some(crate::gpu::Shadow { toward: -self.arena.shadow_vec.normalize_or(Vec3::NEG_Y), floor, colour: Vec3::ZERO, alpha: Some(self.arena.shadow_strength), around });
     }
 
     pub fn draw(&mut self, r: &mut Renderer) -> Result<()> {
@@ -147,7 +147,14 @@ impl Four {
             if let Some(head) = setup.fighters[0].joints.iter().position(|j| j.name == "j_kubi").and_then(|j| pose.get(j)) {
                 self.marks[i] = head.w_axis.truncate() + Vec3::Y * 0.42;
             }
-            models.extend(self.bodies[i].draw(r, setup, fight, Some(&pose))?);
+            let body = self.bodies[i].draw(r, setup, fight, Some(&pose))?;
+            if let Some((light, shadow)) = self.arena.searchlight(&self.camera, i, setup.light_anchor(0, &fight.f[0])) {
+                for model in &body {
+                    r.set_model_light(model, Some(light));
+                    r.set_model_shadow(model, Some(shadow));
+                }
+            }
+            models.extend(body);
         }
         let stage = self.arena.visible(r, self.camera.eye, m.span(), |at| m.fence_broken(at));
         r.render_with(&self.camera, &[], &stage, &models, None, &[], None)?;

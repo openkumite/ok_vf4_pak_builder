@@ -8,6 +8,7 @@ use crate::rules::MAX_PLAYERS;
 use std::collections::HashMap;
 
 mod audience;
+mod city;
 
 /// How many frames birds and fish have, how a cluster's copies lie (tenths across and up).
 const BIRD: u32 = 32;
@@ -45,6 +46,7 @@ pub(super) struct Scenery {
     leaves: Option<(Leaves, Heap, Heap)>,
     drops: Option<Drops>,
     audience: Vec<audience::Person>,
+    city: Option<city::City>,
     /// the old arena's sky: which of its four
     sky: usize,
 }
@@ -240,6 +242,7 @@ impl Scenery {
             leaves,
             drops: (code == "WAV").then(Drops::default),
             audience: audience::people(code, &mut random),
+            city: if name == "nyc" { Some(city::City::load(root, &mut random)?) } else { None },
             random,
             sky,
             code: code.to_string(),
@@ -388,6 +391,9 @@ impl Scenery {
             puts.extend(drops.pictures().map(|(at, picture)| (picture.min(PICTURES - 1), level(at, 1.0))));
         }
         audience::puts(&self.audience, eye, ahead, &mut puts);
+        if let Some(city) = &self.city {
+            city.puts(self.clock, self.code == "NYC_OLD", &facing, &mut puts);
+        }
         for (group, place) in puts {
             for shape in self.groups.get(&group).into_iter().flatten() {
                 self.heaps[shape.heap].vertices.extend(shape.vertices.iter().map(|v| StaticVertex { pos: place.transform_point3(Vec3::from(v.pos)).to_array(), ..*v }));
@@ -550,7 +556,7 @@ fn moves(code: &str, g: u32) -> bool {
         "UMI" => matches!(g, 0 | 1 | 35..=66),
         "SUI" => matches!(g, 0..=40 | 105..=614) || (code == "SUI_OLD" && matches!(g, 41..=104)),
         "YAM" => matches!(g, 0..=84 | 276..=307),
-        "NYC" => matches!(g, 5..=68 | 78..=98),
+        "NYC" => matches!(g, 0 | 1 | 5..=76 | 78..=98),
         _ => false,
     }
 }

@@ -11,8 +11,10 @@ pub mod cpu;
 pub mod ctrl;
 pub mod data;
 pub mod destruction;
+pub mod drops;
 pub mod face;
 pub mod fight;
+pub mod leaves;
 pub mod lighting;
 pub mod menu;
 pub mod menu_animation;
@@ -29,6 +31,7 @@ pub mod training_input;
 pub mod training_record;
 pub mod versus;
 pub mod water;
+pub mod wildlife;
 
 use anyhow::{Context, Result};
 use std::path::Path;

@@ -20,6 +20,7 @@ mod great_wall;
 mod lighting;
 pub mod melee;
 mod reflections;
+mod scenery;
 mod snow;
 mod sounds;
 mod thunder;
@@ -177,6 +178,7 @@ pub struct Scene {
     water: Option<reflections::WaterSurface>,
     tunnel: Option<dural::Tunnel>,
     great_wall: Option<great_wall::GreatWall>,
+    scenery: Option<scenery::Scenery>,
     snow: Option<snow::Snow>,
     search_lights: Option<vf4::lighting::SearchLights>,
     /// the fighters' light in the fight and in entrances and victory poses
@@ -263,6 +265,9 @@ pub fn character_voice(root: &Path, ids: &serde_json::Value, se: &serde_json::Va
 pub fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
 }
+
+/// Where the breath leaves a head joint (`efc_cas_breath_ctrl`).
+pub const MOUTH: Vec3 = Vec3::new(0.23, 0.0, -0.06);
 
 fn texture(r: &Renderer, p: &ok_pak_assets::vf4::Part) -> Arc<crate::gpu::Texture> {
     match &p.texture {
@@ -417,6 +422,7 @@ pub struct Arena {
     water: Option<reflections::WaterSurface>,
     tunnel: Option<dural::Tunnel>,
     great_wall: Option<great_wall::GreatWall>,
+    scenery: Option<scenery::Scenery>,
     snow: Option<snow::Snow>,
     /// The top of what is walked on: snow and sand lie over the bare floor.
     surface: f32,
@@ -547,6 +553,7 @@ impl Arena {
             .collect();
         let tunnel = dural::Tunnel::load(r, root, stage_code)?;
         let great_wall = great_wall::GreatWall::load(r, root, stage_code, floor, training)?;
+        let scenery = scenery::Scenery::load(r, root, stage_code, floor, scenery_light.as_ref())?;
         let snow = snow::Snow::load(r, root, stage_code, floor)?;
         let surface = snow.as_ref().map_or_else(|| covered(floor, stage_parts.iter().map(|p| p.vertices.iter().map(|v| v.pos[1]))), snow::Snow::surface_top);
         let reflection = reflections::receivers(r, stage_code, &stage_parts, floor);
@@ -570,7 +577,7 @@ impl Arena {
         camera.light = light.as_ref().and_then(|v| rob_light(v, stage_code));
         // (three arenas have a light of their own for the poses)
         let lights = [camera.light, light.as_ref().and_then(|v| stage_light(v, stage_code, "ROB_LIGHT2")).or(camera.light)];
-        camera.fog = stage_fog(stage_rules, light.as_ref(), stage_code);
+        camera.fog = scenery.as_ref().and_then(scenery::Scenery::fog).unwrap_or_else(|| stage_fog(stage_rules, light.as_ref(), stage_code));
         if camera.light.is_none() {
             crate::note!("no ROB_LIGHT for stage {stage_code} in gameplay/stage_light.json");
         }
@@ -582,7 +589,7 @@ impl Arena {
             .find(|s| s["name"].as_str().and_then(|n| n.split(' ').next()) == Some(stage_code))
             .and_then(|s| s["shadow_vec"].as_array().map(|v| Vec3::from_slice(&v.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).chain([0.0; 3]).take(3).collect::<Vec<_>>())))
             .unwrap_or(Vec3::new(1.0, -1.0, 0.2));
-        Ok(Self { stage, fences, stage_animations, lighting, water, tunnel, great_wall, snow, surface, camera, lights, shadow_vec })
+        Ok(Self { stage, fences, stage_animations, lighting, water, tunnel, great_wall, scenery, snow, surface, camera, lights, shadow_vec })
     }
 
     pub fn step(&mut self, setup: &Setup, fight: &Fight, hp: [i32; 2], phase: vf4::fight::Phase) {
@@ -591,6 +598,9 @@ impl Arena {
         }
         if let Some(wall) = &mut self.great_wall {
             wall.step();
+        }
+        if let Some(scenery) = &mut self.scenery {
+            scenery.step();
         }
         if let Some(tunnel) = &mut self.tunnel {
             tunnel.step(hp, phase);
@@ -604,12 +614,21 @@ impl Arena {
         self.animate_textures();
     }
     pub fn snow_contacts(&mut self, points: impl Iterator<Item = (usize, [Vec3; 3])>) {
-        if let Some(snow) = &mut self.snow {
-            for (seat, contacts) in points {
+        for (seat, contacts) in points {
+            if let Some(snow) = &mut self.snow {
                 for (probe, p) in contacts.into_iter().enumerate() {
                     snow.contact(seat, probe, p)
                 }
             }
+            if let Some(scenery) = &mut self.scenery {
+                scenery.touch(seat, contacts);
+            }
+        }
+    }
+    /// A fighter's mouth, and how much life (0..=1) is left: breath shows in the cold.
+    pub fn breathe(&mut self, seat: usize, mouth: Vec3, life: f32) {
+        if let Some(scenery) = &mut self.scenery {
+            scenery.breathe(seat, mouth, life);
         }
     }
 
@@ -619,6 +638,9 @@ impl Arena {
         }
         if let Some(wall) = &mut self.great_wall {
             wall.step();
+        }
+        if let Some(scenery) = &mut self.scenery {
+            scenery.step();
         }
         if let Some(tunnel) = &mut self.tunnel {
             tunnel.step([vf4::fight::MAX_HP; 2], vf4::fight::Phase::Ready);
@@ -673,12 +695,16 @@ impl Arena {
         if let Some(wall) = &mut self.great_wall {
             wall.update(r, eye, pair[0].midpoint(pair[1]));
         }
+        if let Some(scenery) = &mut self.scenery {
+            scenery.update(r, eye, pair[0].midpoint(pair[1]));
+        }
         self.great_wall
             .iter()
             .flat_map(great_wall::GreatWall::under_floor)
             .chain(&self.stage)
             .chain(self.great_wall.iter().flat_map(great_wall::GreatWall::meshes))
             .chain(self.snow.iter().flat_map(snow::Snow::meshes))
+            .chain(self.scenery.iter().flat_map(scenery::Scenery::meshes))
             .chain(self.tunnel.iter_mut().flat_map(|tunnel| tunnel.meshes(r)))
             .chain(self.lighting.iter().flat_map(|l| l.meshes()))
             .chain(self.water.iter().flat_map(|w| [&w.refraction, &w.mesh]))
@@ -883,7 +909,7 @@ impl Scene {
         let (command_demo, command_mode) = (loader.command_demo, loader.command_mode);
         let setup = loader.setup.take().context("no fighters loaded")?;
         let bodies: [Body; 2] = std::mem::take(&mut loader.bodies).try_into().ok().context("no fighters' models loaded")?;
-        let Arena { stage, fences, stage_animations, lighting, water, tunnel, great_wall, snow, camera, lights, shadow_vec, .. } = loader.arena.take().context("no arena loaded")?;
+        let Arena { stage, fences, stage_animations, lighting, water, tunnel, great_wall, scenery, snow, camera, lights, shadow_vec, .. } = loader.arena.take().context("no arena loaded")?;
         let training = command_mode || args.iter().any(|a| a == "--training");
         let mut fight = if training { Fight::training(&setup) } else { Fight::new(&setup) };
         if let Some(seconds) = arg(args, "--round-time") {
@@ -970,6 +996,7 @@ impl Scene {
             water,
             tunnel,
             great_wall,
+            scenery,
             snow,
             camera,
             lights,
@@ -1010,6 +1037,9 @@ impl Scene {
         }
         if let Some(wall) = &mut self.great_wall {
             wall.step();
+        }
+        if let Some(scenery) = &mut self.scenery {
+            scenery.step();
         }
         if let Some(tunnel) = &mut self.tunnel {
             tunnel.step(self.fight.f.each_ref().map(|f| f.hp), self.fight.phase);
@@ -1058,18 +1088,20 @@ impl Scene {
         for i in 0..2 {
             self.bodies[i].step_cloth(&self.setup, &self.fight, i, None);
             let f = &self.fight.f[i];
-            if let Some(snow) = &mut self.snow
-                && !f.air
-            {
+            if (self.snow.is_some() || self.scenery.is_some()) && !f.air {
                 let pose = self.setup.pose(i, f);
-                for (node, m) in self.setup.fighters[i].joints.iter().zip(&pose) {
-                    let probe = match node.name.as_str() {
-                        "k_asi_r" => 0,
-                        "k_asi_l" => 1,
-                        "k_kosi" => 2,
-                        _ => continue,
-                    };
-                    snow.contact(i, probe, m.w_axis.truncate());
+                let joint = |name: &str| self.setup.fighters[i].joints.iter().position(|j| j.name == name).and_then(|j| pose.get(j));
+                let points = ["k_asi_r", "k_asi_l", "k_kosi"].map(|name| joint(name).map(|m| m.w_axis.truncate()));
+                if let Some(snow) = &mut self.snow {
+                    points.iter().enumerate().filter_map(|(probe, p)| Some((probe, (*p)?))).for_each(|(probe, p)| snow.contact(i, probe, p));
+                }
+                if let Some(scenery) = &mut self.scenery
+                    && let [Some(right), Some(left), Some(hips)] = points
+                {
+                    scenery.touch(i, [right, left, hips]);
+                }
+                if let (Some(scenery), Some(head)) = (&mut self.scenery, joint("j_kubi")) {
+                    scenery.breathe(i, head.transform_point3(MOUTH), f.hp as f32 / vf4::fight::MAX_HP as f32);
                 }
             }
         }
@@ -1316,6 +1348,9 @@ impl Scene {
         if let Some(wall) = &mut self.great_wall {
             wall.update(r, self.camera.eye, self.camera.target);
         }
+        if let Some(scenery) = &mut self.scenery {
+            scenery.update(r, self.camera.eye, self.camera.target);
+        }
         let stage: Vec<&StaticMesh> = self
             .great_wall
             .iter()
@@ -1323,6 +1358,7 @@ impl Scene {
             .chain(&self.stage)
             .chain(self.great_wall.iter().flat_map(great_wall::GreatWall::meshes))
             .chain(self.snow.iter().flat_map(snow::Snow::meshes))
+            .chain(self.scenery.iter().flat_map(scenery::Scenery::meshes))
             .chain(self.tunnel.iter_mut().flat_map(|tunnel| tunnel.meshes(r)))
             .chain(self.lighting.iter().flat_map(|l| l.meshes()))
             .chain(self.water.iter().flat_map(|w| [&w.refraction, &w.mesh]))
@@ -1429,8 +1465,11 @@ fn stage_fog(rules: Option<&serde_json::Value>, light: Option<&serde_json::Value
         numbers(&block["rows"][0]["values"])
     };
     let [r, g, b, start, end, density] = f[..] else { return None };
+    (density > 0.0).then_some(([r, g, b], fog_range(start, end, density)))
+}
+fn fog_range(start: f32, end: f32, density: f32) -> [f32; 3] {
     let slope = 255.0 * density / (end - start).max(0.001);
-    (density > 0.0).then_some(([r, g, b], [255.0 + slope * start, -slope / 1000.0, 255.0 * (1.0 - density)]))
+    [255.0 + slope * start, -slope / 1000.0, 255.0 * (1.0 - density)]
 }
 
 /// One VF4 model for a mixed scene, using the same materials, hands and face rig.

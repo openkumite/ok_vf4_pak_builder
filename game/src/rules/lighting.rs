@@ -178,7 +178,8 @@ pub fn angle(x: f32, z: f32) -> i16 {
 
 impl SearchLights {
     pub fn load(root: &std::path::Path, stage: &str) -> Result<Option<Self>> {
-        if stage != "NYC" {
+        // (both cities' effect tables, 0x447470 and 0x447d30, call efc_nyc_light_ctrl)
+        if !matches!(stage, "NYC" | "NYC_OLD") {
             return Ok(None);
         }
         let path = root.join("gameplay/dynamic_lights.json");
@@ -187,7 +188,7 @@ impl SearchLights {
         }
         let v: serde_json::Value = serde_json::from_slice(&kumite_fs::read(&path)?)?;
         ensure!(v["format"] == "vf4evo_dynamic_lights", "unknown dynamic lighting format");
-        let lights: Self = serde_json::from_value(v[stage].clone()).context("invalid NYC lights")?;
+        let lights: Self = serde_json::from_value(v["NYC"].clone()).context("invalid NYC lights")?;
         ensure!(
             lights.positions.iter().flatten().all(|v| v.is_finite() && v.abs() < 1000.0)
                 && lights.color.iter().all(|v| v.is_finite() && (0.0..=16.0).contains(v))

@@ -192,6 +192,7 @@ impl Melee {
         let link = self.link[i];
         Fight {
             f: [self.f[i].clone(), self.f[t].clone()],
+            foreign_head: None,
             contact_pose: [self.contact_pose[i].clone(), self.contact_pose[t].clone()],
             phase: self.phase,
             pt: self.pt,

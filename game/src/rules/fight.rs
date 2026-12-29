@@ -526,6 +526,8 @@ pub struct Fight {
     // On contact the PS2 still displays the motion that was tested. Damage
     // and locks apply immediately. A reaction's first visible frame is 1.
     contact_pose: [Option<Box<Fighter>>; 2],
+    /// Where the head of a fighter of another game is, for a guest to look at.
+    foreign_head: Option<Vec3>,
     pub phase: Phase,
     pub pt: i32,
     pub time: i32,
@@ -909,6 +911,7 @@ impl Fight {
         let mut fight = Self {
             f: [Fighter::new(0), Fighter::new(1)],
             contact_pose: [None, None],
+            foreign_head: None,
             phase: Phase::Ready,
             pt: 0,
             time: ROUND_TIME * FPS,
@@ -1438,6 +1441,35 @@ impl Fight {
         self.step_driver(s, pads, false);
     }
 
+    /// Whether the motion lets the head follow the opponent, and whether it stops at once.
+    fn gazes(&self, s: &Setup, i: usize) -> (bool, bool) {
+        let f = &self.f[i];
+        let info = s.info(i, &f.mot.name);
+        let mut flags = info.map_or(0, |m| m.flags);
+        if f.state.free() {
+            flags &= !1;
+        }
+        let immediate = flags & 0xa00 != 0 || matches!(f.state, State::Hitstun | State::Falling | State::Down | State::Thrown);
+        (flags & 0x1000_0401 == 0 && !f.air && info.is_none_or(|m| m.gaze_rule != Some(0) && m.flags_a_at(f.mot.f as i32) & 0x40 == 0), immediate)
+    }
+
+    /// The chest of the shown pose, and where its head is.
+    fn chest_and_head(&self, s: &Setup, i: usize) -> (Mat4, Vec3) {
+        let f = &self.f[i];
+        let initial;
+        let shown = if let Some(shown) = &f.shown {
+            shown.as_ref()
+        } else {
+            initial = s.nodes(i, f, false).map(|(p, root)| (p.nodes.map(|m| Mat4::from_cols_array(&m)), root));
+            let Some(shown) = initial.as_ref() else { return (Mat4::from_translation(f.pos), f.pos) };
+            shown
+        };
+        let root = shown.1;
+        let lift = if f.air || (f.landed && (f.jump_phase == Some(1) || f.target_flight)) { root[1] } else { 0.0 };
+        let place = Mat4::from_translation(f.pos + Vec3::Y * f.collision_y) * Mat4::from_rotation_y(f.yaw) * Mat4::from_translation(Vec3::new(-root[0], -lift, -root[2]));
+        (place * shown.0[3], (place * shown.0[5]).w_axis.truncate())
+    }
+
     fn step_driver(&mut self, s: &Setup, pads: [Buttons; 2], external: bool) {
         self.contact_pose = [None, None];
         self.contacts.clear();
@@ -1445,21 +1477,7 @@ impl Fight {
         let before = [0, 1].map(|i| self.f[i].mot.f);
         // The original reads the preceding frame's chest/neck matrices before
         // making this frame's motion pose. Sample both before updating either.
-        let gaze_pose = [0, 1].map(|i| {
-            let f = &self.f[i];
-            let initial;
-            let shown = if let Some(shown) = &f.shown {
-                shown.as_ref()
-            } else {
-                initial = s.nodes(i, f, false).map(|(p, root)| (p.nodes.map(|m| Mat4::from_cols_array(&m)), root));
-                let Some(shown) = initial.as_ref() else { return (Mat4::from_translation(f.pos), f.pos) };
-                shown
-            };
-            let root = shown.1;
-            let lift = if f.air || (f.landed && (f.jump_phase == Some(1) || f.target_flight)) { root[1] } else { 0.0 };
-            let place = Mat4::from_translation(f.pos + Vec3::Y * f.collision_y) * Mat4::from_rotation_y(f.yaw) * Mat4::from_translation(Vec3::new(-root[0], -lift, -root[2]));
-            (place * shown.0[3], (place * shown.0[5]).w_axis.truncate())
-        });
+        let gaze_pose = [0, 1].map(|i| self.chest_and_head(s, i));
         for (i, f) in self.f.iter_mut().enumerate() {
             f.last_motion = s.info(i, &f.mot.name).map_or(0, |m| m.id);
             f.collision_y = 0.0;
@@ -1663,18 +1681,13 @@ impl Fight {
                 f.alignment.update(s.info(i, &f.mot.name), f.mot.f, difference, opponent_flags);
             }
             for i in 0..2 {
-                let f = &self.f[i];
-                let info = s.info(i, &f.mot.name);
-                let mut flags = info.map_or(0, |m| m.flags);
-                if f.state.free() {
-                    flags &= !1;
-                }
-                let immediate = flags & 0xa00 != 0 || matches!(f.state, State::Hitstun | State::Falling | State::Down | State::Thrown);
+                let (enabled, immediate) = self.gazes(s, i);
                 let opponent_rule = s.info(1 - i, &self.f[1 - i].mot.name).and_then(|m| m.gaze_rule);
-                let enabled =
-                    flags & 0x1000_0401 == 0 && !f.air && info.is_none_or(|m| m.gaze_rule != Some(0) && m.flags_a_at(f.mot.f as i32) & 0x40 == 0) && !opponent_rule.is_some_and(|rule| rule != 0);
+                let enabled = enabled && !opponent_rule.is_some_and(|rule| rule != 0);
                 self.f[i].gaze.update(gaze_pose[i].0, gaze_pose[1 - i].1, enabled, immediate);
             }
+        } else {
+            self.guest_gaze(s, gaze_pose[0].0, gaze_pose[1].1);
         }
         if fighting {
             for (i, previous) in before.into_iter().enumerate().take(if external { 1 } else { 2 }) {

@@ -199,7 +199,14 @@ impl Fight {
         self.dist = self.f[0].pos.distance(other.position);
         self.dir = screen_right;
         self.phase = Phase::Fight;
+        self.foreign_head = other.head;
         self.step_driver(s, [pad, Buttons::default()], true);
+    }
+
+    /// The head follows the other fighter, whatever game that one is of.
+    pub(super) fn guest_gaze(&mut self, s: &Setup, chest: Mat4, stand_in: Vec3) {
+        let (enabled, immediate) = self.gazes(s, 0);
+        self.f[0].gaze.update(chest, self.foreign_head.unwrap_or(stand_in), enabled, immediate);
     }
 
     /// Move the root and its current collision sample together after world constraints.
@@ -291,7 +298,7 @@ impl Fight {
             invulnerable: matches!(f.state, State::Thrown | State::Escape | State::Ko),
             hurt: (0..26).filter(|&i| f.r[i] > 0.0).map(|i| Sweep { from: f.prev[i], to: f.cur[i], radius: f.r[i] }).collect(),
             attack,
-            head: None,
+            head: Some(self.chest_and_head(s, i).1),
             windup: None,
         }
     }

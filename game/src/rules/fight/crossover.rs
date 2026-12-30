@@ -319,6 +319,8 @@ impl Fight {
         }
         let airborne = self.f[0].air || self.f[0].state == State::Falling;
         let down = !hit.blocked && (hit.attack.knockdown || airborne || self.f[0].hp == 0);
+        // (another of this fighter gave it: its own flags choose the reaction)
+        let flags = s.info(0, &hit.attack.name).and_then(|m| m.attack).map_or(0, |a| a.flags);
         let group = if hit.blocked {
             GUARD + usize::from(crouch)
         } else if self.f[0].hp == 0 {
@@ -327,8 +329,10 @@ impl Fight {
             AIR
         } else if down {
             (if hit.counter { DOWN_CH } else { DOWN }) + usize::from(crouch)
+        } else if flags & if crouch { 0x100_0000 } else { 0x80_0000 } != 0 {
+            CRUSH + usize::from(crouch)
         } else {
-            NORMAL + usize::from(crouch)
+            (if hit.counter { COUNTER } else { NORMAL }) + usize::from(crouch)
         };
         let fallback = if hit.blocked {
             "GU_TA_00"
@@ -337,7 +341,7 @@ impl Fight {
         } else {
             "K_UFYARA1"
         };
-        let (name, reaction_flags) = self.reaction(s, 0, 0, group, crouch, self.f[0].air).filter(|(n, _)| s.motion(0, n).is_some()).unwrap_or_else(|| (fallback.into(), 0));
+        let (name, reaction_flags) = self.reaction(s, 0, flags, group, crouch, self.f[0].air).filter(|(n, _)| s.motion(0, n).is_some()).unwrap_or_else(|| (fallback.into(), 0));
         self.play(
             s,
             0,

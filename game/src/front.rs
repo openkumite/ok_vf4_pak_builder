@@ -176,6 +176,7 @@ pub struct Scene {
     stage_animations: Vec<StageAnimation>,
     lighting: Option<lighting::Lighting>,
     water: Option<reflections::WaterSurface>,
+    ripples: Option<reflections::Ripples>,
     tunnel: Option<dural::Tunnel>,
     great_wall: Option<great_wall::GreatWall>,
     scenery: Option<scenery::Scenery>,
@@ -421,6 +422,7 @@ pub struct Arena {
     stage_animations: Vec<StageAnimation>,
     lighting: Option<lighting::Lighting>,
     water: Option<reflections::WaterSurface>,
+    ripples: Option<reflections::Ripples>,
     tunnel: Option<dural::Tunnel>,
     great_wall: Option<great_wall::GreatWall>,
     scenery: Option<scenery::Scenery>,
@@ -559,7 +561,8 @@ impl Arena {
                     .iter()
                     .zip(&p.colors)
                     .map(|(v, c)| StaticVertex {
-                        pos: v.pos,
+                        // (the harbour's water shows a second sky exactly where the stage's own is: behind it)
+                        pos: if stage_code == "HBR" && p.display == Some(2) { v.pos.map(|x| if x.abs() > 100.0 { x * 1.01 } else { x }) } else { v.pos },
                         uv: v.uv,
                         color: lit_stage_color(*c, Vec3::from(v.normal), p, scenery_light.as_ref()),
                         cell: [0.0; 4],
@@ -589,6 +592,7 @@ impl Arena {
         let reflection = reflections::receivers(r, stage_code, &stage_parts, floor);
         let water = reflections::WaterSurface::load(r, root, stage_code, floor)?;
         let reflection_height = water.as_ref().map(|w| w.height()).or_else(|| reflection.is_some().then_some(floor));
+        let ripples = reflections::Ripples::load(r, stage_code, &stage_parts, scenery_light.as_ref(), &mut stage);
         stage.extend(reflection);
         for animation in &stage_animations {
             for &target in &animation.targets {
@@ -619,7 +623,7 @@ impl Arena {
             .find(|s| s["name"].as_str().and_then(|n| n.split(' ').next()) == Some(stage_code))
             .and_then(|s| s["shadow_vec"].as_array().map(|v| Vec3::from_slice(&v.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).chain([0.0; 3]).take(3).collect::<Vec<_>>())))
             .unwrap_or(Vec3::new(1.0, -1.0, 0.2));
-        Ok(Self { stage, fences, stage_animations, lighting, water, tunnel, great_wall, scenery, snow, surface, camera, lights, shadow_vec, shadow_strength: shadow_strength(stage_code) })
+        Ok(Self { stage, fences, stage_animations, lighting, water, ripples, tunnel, great_wall, scenery, snow, surface, camera, lights, shadow_vec, shadow_strength: shadow_strength(stage_code) })
     }
 
     pub fn step(&mut self, setup: &Setup, fight: &Fight, hp: [i32; 2], phase: vf4::fight::Phase) {
@@ -631,6 +635,9 @@ impl Arena {
         }
         if let Some(scenery) = &mut self.scenery {
             scenery.step();
+        }
+        if let Some(ripples) = &mut self.ripples {
+            ripples.step();
         }
         if let Some(tunnel) = &mut self.tunnel {
             tunnel.step(hp, phase);
@@ -671,6 +678,9 @@ impl Arena {
         }
         if let Some(scenery) = &mut self.scenery {
             scenery.step();
+        }
+        if let Some(ripples) = &mut self.ripples {
+            ripples.step();
         }
         if let Some(tunnel) = &mut self.tunnel {
             tunnel.step([vf4::fight::MAX_HP; 2], vf4::fight::Phase::Ready);
@@ -721,6 +731,9 @@ impl Arena {
     fn visible(&mut self, r: &Renderer, eye: Vec3, pair: [Vec3; 2], broken: impl Fn(Vec3) -> bool) -> Vec<&StaticMesh> {
         if let Some(water) = &mut self.water {
             water.update(r);
+        }
+        if let Some(ripples) = &self.ripples {
+            ripples.update(r, &mut self.stage);
         }
         if let Some(lighting) = &mut self.lighting {
             lighting.update(r, &mut self.stage, pair, eye);
@@ -945,7 +958,7 @@ impl Scene {
         let (command_demo, command_mode) = (loader.command_demo, loader.command_mode);
         let setup = loader.setup.take().context("no fighters loaded")?;
         let bodies: [Body; 2] = std::mem::take(&mut loader.bodies).try_into().ok().context("no fighters' models loaded")?;
-        let Arena { stage, fences, stage_animations, lighting, water, tunnel, great_wall, scenery, snow, camera, lights, shadow_vec, shadow_strength, .. } =
+        let Arena { stage, fences, stage_animations, lighting, water, ripples, tunnel, great_wall, scenery, snow, camera, lights, shadow_vec, shadow_strength, .. } =
             loader.arena.take().context("no arena loaded")?;
         let training = command_mode || args.iter().any(|a| a == "--training");
         let mut fight = if training { Fight::training(&setup) } else { Fight::new(&setup) };
@@ -1031,6 +1044,7 @@ impl Scene {
             stage_animations,
             lighting,
             water,
+            ripples,
             tunnel,
             great_wall,
             scenery,
@@ -1078,6 +1092,9 @@ impl Scene {
         }
         if let Some(scenery) = &mut self.scenery {
             scenery.step();
+        }
+        if let Some(ripples) = &mut self.ripples {
+            ripples.step();
         }
         if let Some(tunnel) = &mut self.tunnel {
             tunnel.step(self.fight.f.each_ref().map(|f| f.hp), self.fight.phase);
@@ -1366,6 +1383,9 @@ impl Scene {
             .collect();
         if let Some(water) = &mut self.water {
             water.update(r);
+        }
+        if let Some(ripples) = &self.ripples {
+            ripples.update(r, &mut self.stage);
         }
         if let Some(lighting) = &mut self.lighting {
             lighting.update(r, &mut self.stage, [0, 1].map(|i| self.setup.hips(i, &self.fight.f[i])), self.camera.eye);

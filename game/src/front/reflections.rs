@@ -112,6 +112,83 @@ impl WaterSurface {
     }
 }
 
+/// The lit quay the harbour's water shows: tall painted panels under the surface, that bend with the ripples.
+pub(super) struct Ripples {
+    /// which of the stage's meshes, and it at rest
+    panels: Vec<(usize, Vec<StaticVertex>)>,
+    clock: u32,
+}
+
+/// The harbour's surface: what stands on it is mirrored at this height.
+const SURFACE: f32 = 3.0;
+/// Into how many strips a panel is cut.
+const STRIPS: usize = 96;
+
+/// A standing panel's corners as strips from its foot to its top.
+fn strips(corners: &[StaticVertex]) -> Option<Vec<StaticVertex>> {
+    let mut c: [&StaticVertex; 4] = corners.iter().collect::<Vec<_>>().try_into().ok()?;
+    let place = |v: &StaticVertex| [v.pos[1], v.pos[0] + v.pos[2]];
+    c.sort_by(|a, b| place(a)[0].total_cmp(&place(b)[0]));
+    c[..2].sort_by(|a, b| place(a)[1].total_cmp(&place(b)[1]));
+    c[2..].sort_by(|a, b| place(a)[1].total_cmp(&place(b)[1]));
+    let mix = |a: &StaticVertex, b: &StaticVertex, t: f32| StaticVertex {
+        pos: std::array::from_fn(|i| a.pos[i] + (b.pos[i] - a.pos[i]) * t),
+        uv: std::array::from_fn(|i| a.uv[i] + (b.uv[i] - a.uv[i]) * t),
+        color: std::array::from_fn(|i| a.color[i] + (b.color[i] - a.color[i]) * t),
+        ..*a
+    };
+    Some((0..=STRIPS).map(|k| k as f32 / STRIPS as f32).flat_map(|t| [mix(c[0], c[2], t), mix(c[1], c[3], t)]).collect())
+}
+
+/// How far aside a reflection at height `y` is seen: not at all at the surface, the most from three metres down.
+/// shortcut: bends and pace by eye after a film of the original; take its own when they are found on the disc
+fn sway(y: f32, clock: u32) -> f32 {
+    let t = clock as f32 / 60.0;
+    let deep = ((SURFACE - y) / 3.0).clamp(0.0, 1.0);
+    deep * (0.25 * (1.7 * y + 4.0 * t).sin() + 0.15 * (3.1 * y - 2.7 * t).sin())
+}
+
+impl Ripples {
+    /// Takes the panels among the stage's `meshes`, which are of `parts` in their order.
+    pub fn load(r: &Renderer, code: &str, parts: &[&ok_pak_assets::vf4::Part], light: Option<&crate::gpu::StageLight>, meshes: &mut [StaticMesh]) -> Option<Self> {
+        if !matches!(code, "HBR" | "HBR_OLD") {
+            return None;
+        }
+        let mut panels = Vec::new();
+        for (i, p) in parts.iter().enumerate().filter(|(_, p)| p.display == Some(2) && p.blend == Blend::Blend) {
+            let corners: Vec<_> = p
+                .vertices
+                .iter()
+                .zip(&p.colors)
+                .map(|(v, &c)| StaticVertex { pos: v.pos, uv: v.uv, color: lit_stage_color(c, Vec3::from(v.normal), p, light), cell: [0.0; 4], normal: [0.0, 0.0, 0.0, 16.0] })
+                .collect();
+            let (low, high) = corners.iter().fold((f32::MAX, f32::MIN), |(low, high), v| (low.min(v.pos[1]), high.max(v.pos[1])));
+            if high - low < 10.0 {
+                continue;
+            }
+            let Some(rest) = strips(&corners) else { continue };
+            let indices: Vec<u32> = (0..STRIPS as u32).flat_map(|k| [0, 1, 2, 2, 1, 3].map(|c| 2 * k + c)).collect();
+            meshes[i] = r.dynamic_mesh(&rest, &indices, texture(r, p)).blended(3);
+            panels.push((i, rest));
+        }
+        Some(Self { panels, clock: 0 })
+    }
+
+    pub fn step(&mut self) {
+        self.clock += 1;
+    }
+
+    pub fn update(&self, r: &Renderer, meshes: &mut [StaticMesh]) {
+        for (i, rest) in &self.panels {
+            // (each stands along x or along z)
+            let along = usize::from((rest[0].pos[0] - rest[1].pos[0]).abs() < 1.0) * 2;
+            let mut moved = rest.clone();
+            moved.iter_mut().for_each(|v| v.pos[along] += sway(v.pos[1], self.clock));
+            r.update_mesh(&mut meshes[*i], &moved);
+        }
+    }
+}
+
 /// Only planar authored mirmap panes can use a planar capture. Curved
 /// ornaments remain separate from this path.
 pub(super) fn glass_plane(part: &ok_pak_assets::vf4::Part) -> Option<glam::Vec4> {
@@ -141,4 +218,22 @@ pub(super) fn glass(r: &Renderer, part: &ok_pak_assets::vf4::Part, plane: glam::
     let vertices: Vec<_> =
         part.vertices.iter().zip(&part.colors).map(|(v, c)| StaticVertex { pos: v.pos, uv: v.uv, color: *c, cell: [0.0, 0.0, 0.0, -1.0], normal: [plane.x, plane.y, plane.z, 0.0] }).collect();
     r.static_mesh(&vertices, &part.indices, r.texture(1, 1, &[255; 4])).reflecting(plane)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn a_panel_bends_under_the_surface_only() {
+        // (its corners in any order)
+        let corner = |x: f32, y: f32| StaticVertex { pos: [x, y, 43.0], uv: [x, y], color: [1.0; 4], cell: [0.0; 4], normal: [0.0; 4] };
+        let rest = strips(&[corner(20.0, 4.0), corner(-12.0, -18.0), corner(-12.0, 4.0), corner(20.0, -18.0)]).unwrap();
+        assert_eq!(rest.len(), 2 * STRIPS + 2);
+        assert!(rest.iter().all(|v| v.uv == [v.pos[0], v.pos[1]]) && rest.chunks(2).all(|p| p[0].pos[0] < p[1].pos[0] && p[0].pos[1] == p[1].pos[1]));
+        assert!(strips(&rest[..3]).is_none());
+        assert!((0..600).all(|clock| sway(SURFACE, clock) == 0.0 && sway(4.0, clock) == 0.0 && sway(-5.0, clock).abs() < 0.41));
+        assert!((0..60).any(|clock| (sway(-5.0, clock) - sway(-5.0, 0)).abs() > 0.2));
+    }
 }

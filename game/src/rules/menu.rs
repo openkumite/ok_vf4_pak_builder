@@ -9,6 +9,15 @@ use std::collections::{BTreeMap, HashSet};
 /// locked on the PS2, open here (the user's decision 2026-12-10: every character selectable).
 pub const ROSTER: [&str; 16] = ["AKI", "PAI", "LAU", "WOL", "JEF", "KAG", "BLK", "JDK", "SAR", "JAK", "SHN", "LIO", "AOI", "BOZ", "MUE", "DUR"];
 
+/// The arenas of a versus match (`select_stage_data_tbl`'s, but Dural's).
+pub const ARENAS: [&str; 14] = ["HBR", "SUI", "ARE", "CAV", "YAM", "DJO", "ROM", "WAV", "NYC", "CAS", "UMI", "NOH", "BAN", "GDN"];
+
+/// One of them by a random number, not the `last` one again.
+pub fn random_arena(random: u64, last: Option<&str>) -> &'static str {
+    let next: Vec<_> = ARENAS.into_iter().filter(|&a| Some(a) != last).collect();
+    next[(random % next.len() as u64) as usize]
+}
+
 /// Moving vertically preserves the physical column, horizontally wraps the row (eight cells each; Dural's the upper
 /// row's first).
 pub fn select_move(slot: usize, x: i32, y: i32) -> usize {
@@ -165,6 +174,13 @@ mod tests {
 
     fn reference() -> serde_json::Value {
         serde_json::from_str(include_str!("../../tests/vf4/evo_menu.json")).unwrap()
+    }
+
+    #[test]
+    fn a_versus_match_moves_to_another_arena() {
+        let picked = |last| (0..100).map(|r| random_arena(r, last)).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(picked(None).len(), 14);
+        assert!(picked(Some("HBR")).len() == 13 && !picked(Some("HBR")).contains("HBR"));
     }
 
     #[test]

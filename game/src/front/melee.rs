@@ -153,8 +153,7 @@ impl Four {
             (self.camera.cutaway, self.camera.cutaway_all) = (None, false);
         }
         // (three arenas have a light of their own for the poses)
-        let posing = m.entering().is_some() || m.f.iter().any(|f| f.state == State::Win);
-        self.arena.camera.light = self.arena.lights[usize::from(posing)];
+        self.arena.camera.light = self.arena.lights[usize::from(posing(m).is_some())];
         self.camera.light = self.arena.camera.light;
         let corner = |pick: fn(Vec3, Vec3) -> Vec3| m.f.iter().map(|f| f.pos).reduce(pick).unwrap_or_default().with_y(floor);
         let around = Some([corner(Vec3::min), corner(Vec3::max)]);
@@ -172,7 +171,7 @@ impl Four {
             })
             .collect();
         let mut models = Vec::new();
-        for (i, fight) in shown.iter().enumerate().filter(|&(i, _)| m.intro.is_none() || m.entering() == Some(i)) {
+        for (i, fight) in shown.iter().enumerate().filter(|&(i, _)| posing(m).map_or(m.intro.is_none(), |alone| alone == i)) {
             let setup = self.party.pair(i, m.target[i]);
             let pose = setup.pose(0, &fight.f[0]);
             if let Some(head) = setup.fighters[0].joints.iter().position(|j| j.name == "j_kubi").and_then(|j| pose.get(j)) {
@@ -219,4 +218,9 @@ impl Four {
             h.draw_four(p, &self.melee);
         }
     }
+}
+
+/// The only fighter in the picture, as in a fight of two: the one entering or the first of the winners posing.
+fn posing(m: &Melee) -> Option<usize> {
+    m.entering().or_else(|| m.shown().find(|&i| m.f[i].state == State::Win))
 }

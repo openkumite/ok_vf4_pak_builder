@@ -67,9 +67,14 @@ impl Fight {
     /// Begin with the flight and the entrances of `who` (in Arcade the winner of the last fight does not enter
     /// again). Without the pack's data for them the round begins at once.
     pub fn enter(&mut self, s: &Setup, who: [bool; 2], seed: u32) {
+        self.enter_after(s, who, seed, true);
+    }
+
+    /// `flight`: over the arena first.
+    pub(super) fn enter_after(&mut self, s: &Setup, who: [bool; 2], seed: u32, flight: bool) {
         self.seed = seed;
         let picks = [0, 1].map(|_| (self.rand() * 3.0) as usize % 3);
-        let flight = s.stage.flights.get((self.rand() * 4.0) as usize % 4).copied().filter(|&n| s.cameras.has_flight(n));
+        let flight = s.stage.flights.get((self.rand() * 4.0) as usize % 4).copied().filter(|&n| flight && s.cameras.has_flight(n));
         self.entrance = Some(Entrance { flight, who, picks, order: Vec::new(), t: 0, skipped: false, white: flight.is_some() });
         if flight.is_none() {
             self.choose_entrances(s, [Buttons::default(); 2]);

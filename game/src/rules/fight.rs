@@ -1791,8 +1791,9 @@ impl Fight {
                 {
                     self.win_pose(s, w);
                 }
-                let pose_finished = self.winner.is_none_or(|w| self.f[w].state != State::Win || self.f[w].mot.f >= self.f[w].mot.len as f32);
-                if self.pt >= 330 && pose_finished {
+                // (the winner's motion over, the original cuts away at once)
+                let posed = self.winner.filter(|&w| self.f[w].state == State::Win).map(|w| self.f[w].mot.f >= self.f[w].mot.len as f32);
+                if posed.unwrap_or(self.pt >= 330) {
                     if self.f.iter().any(|f| f.wins >= WINS) {
                         self.phase = Phase::Over;
                         self.pt = 0;
@@ -1803,7 +1804,7 @@ impl Fight {
                 }
             }
             Phase::Over => {
-                if self.pt == 420 {
+                if self.pt == 60 {
                     for f in &mut self.f {
                         f.wins = 0;
                     }
@@ -3814,9 +3815,8 @@ impl Fight {
         // act_rc_nage_main 0x209278..0x209380: starting on frame two,
         // the thrower aligns its anchor and heading to the receiver. The
         // receiver first applies its own motion entry/exit rotations.
-        // (the thrower's motion mirrored when the two stand in different stances: PCSX2, Akira's throw on the dummy
-        // (in the other stance here) kneels left knee forward and drifts to the camera's side as ours then does)
-        // shortcut: the rule is read off one trace, not the code; check a same-stance throw (Brad) in PCSX2
+        // (the pair is authored together, so the thrower's motion is mirrored as the receiver's is: otherwise the
+        // hands miss and the two pass through each other)
         let st = self.f[a].stance;
         let attacker_base_change = if ground_alignment { self.f[v].yaw - self.f[a].yaw } else { 0.0 };
         if ground_alignment {
@@ -3828,7 +3828,7 @@ impl Fight {
             self.f[a].yaw = self.f[v].yaw;
             self.f[a].escape_exit_turn = Some(0.0);
         } else {
-            self.f[a].stance = st != self.f[v].stance;
+            self.f[a].stance = self.f[v].stance;
         }
         self.f[a].vm.throw_started();
         self.play(s, a, &throw, false, End::Recover, Some(State::Throw));
@@ -4261,6 +4261,32 @@ mod tests {
     use super::{Stage, Wall, PI};
     use crate::rules as vf4;
     use glam::Vec3;
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_thrower_holds_the_receiver_in_every_stance() {
+        let Some(root) = std::env::var_os("OK_VF4_ASSETS") else { return };
+        let s = vf4::setup(std::path::Path::new(&root), ["PAI", "LAU"], "TRA1").unwrap();
+        let spheres = |fight: &super::Fight, i: usize| {
+            let (pose, data) = (s.pose(i, &fight.f[i]), &s.fighters[i]);
+            data.spheres.iter().map(|q| (pose[data.joints.iter().position(|j| j.name == q.joint).unwrap()].transform_point3(Vec3::from(q.offset)), q.radius)).collect::<Vec<_>>()
+        };
+        for (mine, theirs) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut fight = super::Fight::training(&s);
+            fight.place(&s, 1.0);
+            fight.f[0].stance = mine;
+            fight.f[1].stance = theirs;
+            fight.f[0].vm.nage = 0x0500_0000 | s.info(0, "PAI_YOKO_NAGE_L_NA").unwrap().id;
+            fight.throw_connect(&s, 0, 0);
+            for _ in 0..20 {
+                fight.step(&s, [super::Buttons::default(); 2]);
+            }
+            assert_eq!(fight.f[1].state, super::State::Thrown);
+            let (pai, lau) = (spheres(&fight, 0), spheres(&fight, 1));
+            let gap = [7usize, 12].into_iter().flat_map(|h| lau.iter().map(move |v| (h, *v))).map(|(h, v)| pai[h].0.distance(v.0) - v.1 - pai[h].1).fold(9.0, f32::min);
+            assert!(gap < 0.3, "{mine} {theirs}: {gap}");
+        }
+    }
 
     #[test]
     fn equal_motion_keeps_existing_contact_but_cannot_close_a_gap() {

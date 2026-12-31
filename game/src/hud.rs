@@ -114,12 +114,22 @@ pub struct Hud {
     tex: HashMap<String, Option<Texture>>,
 }
 
-/// How far the wide HUD (`wide` window pixels a side) moves what is centred at x of the 512-wide screen `screen`.
-fn side(screen: Rect, wide: f32, x: f32) -> f32 {
-    let d = (x - 256.0) * 368.0 / 512.0;
-    // (what is within this of the middle, the timer, stays there)
-    let moved = if d.abs() <= 16.0 { 0.0 } else { wide.copysign(d) };
-    screen.translate(vec2(moved, 0.0)).left() - screen.left()
+/// How far the wide HUD (`wide` window pixels a side) moves what is centred at x of the 512-wide screen: out with its
+/// side, but what is within `near` of the middle (the timer and what stands by it) stays there.
+fn side(wide: f32, x: f32, near: f32) -> f32 {
+    let d = x - 256.0;
+    if d.abs() <= near {
+        0.0
+    } else {
+        wide.copysign(d)
+    }
+}
+
+/// How far the wide HUD moves x of a life bar or its rails, whose ends are `outer` and `inner` from the middle: the outer
+/// one out with its side, the inner one not at all, so that the bar still runs up to the timer.
+fn stretch(wide: f32, x: f32, outer: f32, inner: f32) -> f32 {
+    let d = x - 256.0;
+    (wide * ((d.abs() - inner) / (outer - inner)).clamp(0.0, 1.0)).copysign(d)
 }
 
 /// `face_ofs` 0x54fea0: the gam_con_face layouts' frame for each character id (AKI SAR LAU SHN JEF PAI JAK KAG LIO WLF
@@ -199,12 +209,19 @@ impl Hud {
         let at = |x: f32, y: f32| pos2(screen.left() + x * screen.width() / 512.0, screen.top() + y * screen.height() / 448.0);
         // (the wide HUD: a cel moved out by its middle's side; the round messages stay whole)
         let wide = std::cell::Cell::new(self.wide_room(p));
+        let training = self.training.is_some();
         let mut put = |hud: &mut Self, file: &str, uv: [f32; 4], xy: [f32; 4], alpha: f32| {
             let Some(t) = hud.texture(file) else { return };
             let [w, h] = t.size().map(|s| s.max(1) as f32);
-            let (a, b) = (at(xy[0], xy[1]), at(xy[2], xy[3]));
+            let moved = |x: f32| match (xy[2] - xy[0]).abs() {
+                _ if file.contains("gam_con_bar") || file.contains("gam_con_black") => stretch(wide.get(), x, 234.0, 32.0),
+                // (the rails)
+                w if w > 150.0 && !training => stretch(wide.get(), x, 224.0, 56.0),
+                _ => side(wide.get(), (xy[0] + xy[2]) / 2.0, if training { 22.0 } else { 90.0 }),
+            };
+            let (a, b) = (at(xy[0], xy[1]) + vec2(moved(xy[0]), 0.0), at(xy[2], xy[3]) + vec2(moved(xy[2]), 0.0));
             // (a mirrored cel: its corners the other way round)
-            let rect = Rect::from_two_pos(a, b).translate(vec2(side(screen, wide.get(), (xy[0] + xy[2]) / 2.0), 0.0));
+            let rect = Rect::from_two_pos(a, b);
             let (mut u0, mut v0, mut u1, mut v1) = (uv[0] / w, uv[1] / h, uv[2] / w, uv[3] / h);
             if xy[0] > xy[2] {
                 (u0, u1) = (u1, u0);
@@ -364,7 +381,7 @@ impl Hud {
         let mut put = |file: &str, uv: [f32; 4], xy: [f32; 4], color| {
             let Some(tex) = self.texture(file) else { return };
             let [w, h] = tex.size().map(|v| v as f32);
-            let rect = Rect::from_min_max(at(xy[0], xy[1]), at(xy[2], xy[3])).translate(vec2(side(screen, wide, (xy[0] + xy[2]) / 2.0), 0.0));
+            let rect = Rect::from_min_max(at(xy[0], xy[1]), at(xy[2], xy[3])).translate(vec2(side(wide, (xy[0] + xy[2]) / 2.0, 22.0), 0.0));
             p.image(tex.id(), rect, Rect::from_min_max(pos2(uv[0] / w, uv[1] / h), pos2(uv[2] / w, uv[3] / h)), color);
         };
         for (seat, id) in char_ids.into_iter().enumerate() {
@@ -501,6 +518,14 @@ impl Hud {
 mod tests {
     /// DrawEnergy's trail: a hit leaves its damage white and red; the red waits 100 frames after the combo, then
     /// drains a little faster each 100 frames.
+    #[test]
+    fn wide_bars_run_from_the_edge_to_the_timer() {
+        for (x, moved) in [(22.0, -100.0), (224.0, 0.0), (290.0, 0.9900990099), (490.0, 100.0)] {
+            assert!((super::stretch(100.0, x, 234.0, 32.0) - moved).abs() < 0.01, "{x}");
+        }
+        assert_eq!([207.0, 307.0, 16.0, 448.0].map(|x| super::side(100.0, x, 90.0)), [0.0, 0.0, -100.0, 100.0]);
+    }
+
     #[test]
     fn a_hits_trail_drains_after_the_combo() {
         let mut t = super::Trail { last: 201.0, ..Default::default() };

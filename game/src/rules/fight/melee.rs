@@ -91,6 +91,16 @@ pub struct Melee {
     /// This step's contacts with the seats of their two.
     pub contacts: Vec<([usize; 2], Contact)>,
     broken: [bool; 24],
+    pub intro: Option<Intro>,
+}
+
+/// The four enter as in fights of two: after the flight over the arena seats 0 and 1, then 2 and 3.
+#[derive(Clone, Debug)]
+pub struct Intro {
+    /// The first of the two seats.
+    pub seat: usize,
+    pub fight: Box<Fight>,
+    skipped: bool,
 }
 
 impl Melee {
@@ -115,9 +125,55 @@ impl Melee {
             dir: Vec3::X,
             contacts: Vec::new(),
             broken: [false; 24],
+            intro: None,
         };
         m.reset_round(s);
         m
+    }
+
+    /// Begin with the flight and everybody's entrance (`Fight::enter`).
+    pub fn enter(&mut self, s: &Party, seed: u32) {
+        self.enter_pair(s, 0, seed);
+    }
+
+    fn enter_pair(&mut self, s: &Party, seat: usize, seed: u32) {
+        let pair = s.pair(seat, seat + 1);
+        let mut fight = Box::new(Fight::new(pair));
+        fight.enter_after(pair, [true; 2], seed, seat == 0);
+        self.intro = fight.entrance.is_some().then_some(Intro { seat, fight, skipped: false });
+    }
+
+    /// The start button ends the entrances.
+    pub fn skip(&mut self) {
+        if let Some(intro) = &mut self.intro {
+            intro.skipped = true;
+            if let Some(e) = &mut intro.fight.entrance {
+                e.skip();
+            }
+        }
+    }
+
+    /// The seat entering, alone in the picture.
+    pub fn entering(&self) -> Option<usize> {
+        let intro = self.intro.as_ref()?;
+        Some(intro.seat + intro.fight.entrance.as_ref()?.entering()?.0)
+    }
+
+    fn intro_step(&mut self, s: &Party, mut intro: Intro, pads: [Buttons; SEATS]) {
+        let seat = intro.seat;
+        intro.fight.step(s.pair(seat, seat + 1), [pads[seat], pads[seat + 1]]);
+        self.frame += 1;
+        if intro.fight.entrance.is_some() {
+            self.f[seat..seat + 2].clone_from_slice(&intro.fight.f);
+            self.intro = Some(intro);
+            return;
+        }
+        if seat == 0 && !intro.skipped {
+            self.enter_pair(s, 2, intro.fight.seed);
+        }
+        if self.intro.is_none() {
+            self.reset_round(s);
+        }
     }
 
     fn reset_round(&mut self, s: &Party) {
@@ -223,6 +279,10 @@ impl Melee {
     /// One 60 Hz step.
     pub fn step(&mut self, s: &Party, mut pads: [Buttons; SEATS]) {
         self.contacts.clear();
+        if let Some(intro) = self.intro.take() {
+            self.intro_step(s, intro, pads);
+            return;
+        }
         for i in 0..SEATS {
             // (a choice waits until the fighter is free to turn)
             if self.phase == Phase::Fight && self.f[i].state.free() && self.alive(i) && !self.held(s, i) {
@@ -405,8 +465,9 @@ impl Melee {
                         }
                     }
                 }
-                let posed = (0..SEATS).all(|i| !self.winner.is_some_and(|w| self.won(w, i)) || self.f[i].state != State::Win || self.f[i].mot.f >= self.f[i].mot.len as f32);
-                if self.pt >= 330 && posed {
+                // (the first of the winners is the one filmed)
+                let posed = self.f.iter().find(|f| f.state == State::Win).map(|f| f.mot.f >= f.mot.len as f32);
+                if posed.unwrap_or(self.pt >= 330) {
                     if self.wins.iter().any(|&w| w >= WINS) {
                         (self.phase, self.pt) = (Phase::Over, 0);
                     } else {
@@ -423,7 +484,8 @@ impl Melee {
     pub fn hash(&self) -> u64 {
         let pairs = [0, 2].map(|i| self.fight(i, i + 1, Role::Pair).hash());
         let targets = self.target.iter().fold(0, |h, &t| h << 2 | t as u64);
-        pairs[0] ^ pairs[1].rotate_left(23) ^ targets.rotate_left(47) ^ u64::from(self.dir.x.to_bits())
+        let intro = self.intro.as_ref().map_or(0, |i| i.fight.hash());
+        intro ^ pairs[0] ^ pairs[1].rotate_left(23) ^ targets.rotate_left(47) ^ u64::from(self.dir.x.to_bits())
     }
 }
 
@@ -468,6 +530,31 @@ mod tests {
     }
 
     /// Whoever is struck from the side while facing another is hurt once and turns on the striker.
+    #[test]
+    fn all_four_enter_after_one_flight() {
+        let Some(s) = party() else { return };
+        let none = [Buttons::default(); SEATS];
+        let mut m = Melee::new(&s, Rule::Teams, Default::default(), 1);
+        m.enter(&s, 7);
+        let mut seen = Vec::new();
+        while m.intro.is_some() {
+            seen.extend(m.entering());
+            m.step(&s, none);
+            assert!(m.frame < 3000 && (m.phase, m.pt) == (Phase::Ready, 0));
+        }
+        seen.dedup();
+        assert!(seen[..2].iter().all(|&i| i < 2), "{seen:?}");
+        seen.sort_unstable();
+        assert_eq!(seen, [0, 1, 2, 3]);
+        m.enter(&s, 7);
+        m.skip();
+        let from = m.frame;
+        while m.intro.is_some() {
+            m.step(&s, none);
+        }
+        assert!(m.frame - from < 30, "Start ends them all");
+    }
+
     #[test]
     fn a_blow_from_the_side_lands() {
         let Some(s) = party() else { return };

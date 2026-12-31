@@ -54,6 +54,16 @@ struct Collider {
     radius: f32,
 }
 impl Collider {
+    /// Whether the link from `parent` to `p` runs through the shape, its ends on opposite sides.
+    fn pierced(&self, posed: &[Mat4], p: Vec3, parent: Vec3) -> bool {
+        let Some(m) = posed.get(self.joint) else { return false };
+        let (from, axis) = (m.transform_point3(self.from), m.transform_vector3(self.axis));
+        let along = |q: Vec3| (q - from).dot(axis) / axis.length_squared().max(1e-9);
+        let side = |q: Vec3| q - from - axis * along(q).clamp(0.0, 1.0);
+        let (a, b) = (side(parent), side(p));
+        let near = a + (b - a) * (a.dot(a - b) / (b - a).length_squared().max(1e-9)).clamp(0.0, 1.0);
+        a.dot(b) < 0.0 && near.length() < self.radius && (self.axis == Vec3::ZERO || (0.0..=1.0).contains(&along(p)))
+    }
     fn push(&self, posed: &[Mat4], p: &mut Vec3, away: Vec3) {
         let Some(m) = posed.get(self.joint) else { return };
         let (from, axis) = (m.transform_point3(self.from), m.transform_vector3(self.axis));
@@ -166,6 +176,8 @@ impl State {
                 state.velocity = vec![Vec3::ZERO; data.links.len()];
                 state.worlds = vec![Mat4::IDENTITY; data.links.len()];
             }
+            // The damping below works against the body, not the air: a stance's bounce must not build up into swings.
+            let carried = if reset { Vec3::ZERO } else { anchor - state.anchor };
             state.anchor = anchor;
             let before = state.tips.clone();
             for (i, link) in data.links.iter().enumerate() {
@@ -179,7 +191,15 @@ impl State {
                     let p = &mut state.tips[i];
                     *p = parent + (*p - parent).normalize_or(root.x_axis.truncate()) * link.length;
                     for c in &link.colliders {
-                        c.push(posed, p, (*p - parent).normalize_or(Vec3::Y));
+                        let away = (*p - parent).normalize_or(Vec3::Y);
+                        // (ends alone would let a lock hang through the head and across the face)
+                        if c.pierced(posed, *p, parent) {
+                            let middle = (*p + parent) * 0.5;
+                            let mut out = middle;
+                            c.push(posed, &mut out, away);
+                            *p += (out - middle) * 0.5;
+                        }
+                        c.push(posed, p, away);
                     }
                     p.y = p.y.max(floor + 0.005);
                     parent = *p;
@@ -206,7 +226,7 @@ impl State {
                 // damping zero-drag source links keep whipping after the
                 // body stops. Keep authored stiffness
                 // and limits; bound velocity relative to each segment's length.
-                state.velocity[i] = ((state.tips[i] - before[i]) / (1.0 + link.drag + 0.18)).clamp_length_max((link.length * 0.35).min(0.15));
+                state.velocity[i] = (carried + (state.tips[i] - before[i] - carried) / (1.0 + link.drag + 0.18)).clamp_length_max((link.length * 0.35).min(0.15));
                 state.velocity[i].y -= rig.gravity + link.gravity;
                 parent = state.tips[i];
             }
@@ -324,6 +344,29 @@ mod tests {
         }
         let tip = state.chains[0].tips[1] - hips;
         assert!(tip.distance(Vec3::Y * -0.2) > 0.265 && tip.y < -0.12, "{tip}");
+    }
+
+    /// Vanessa, whose locks hang from inside the shape of her head, turns round while she enters.
+    #[test]
+    fn long_hair_stays_out_of_the_face() {
+        let Some(root) = std::env::var_os("OK_VF4_ASSETS") else { return };
+        let s = crate::rules::setup(std::path::Path::new(&root), ["BLK", "LAU"], "TRA1").unwrap();
+        let joint = |n: &str| s.fighters[0].joints.iter().position(|j| j.name == n).unwrap();
+        let (head, locks) = (joint("j_kubi"), [10, 13, 16, 19, 22].map(|k| [0, 1, 2].map(|i| joint(&format!("j_ex_{}", k + i)))));
+        let (mut across, mut all) = (0, 0);
+        for seed in 1..=6 {
+            let mut fight = crate::rules::fight::Fight::new(&s);
+            fight.enter(&s, [true, false], seed);
+            while fight.entrance.is_some() {
+                fight.step(&s, [Default::default(); 2]);
+                let pose = s.pose(0, &fight.f[0]);
+                let face = pose[head].inverse();
+                let hit = |p: Vec3| (0.05..0.25).contains(&p.x) && p.y.abs() < 0.08 && (-0.02..0.13).contains(&p.z);
+                across += usize::from(locks.iter().flatten().any(|&k| [0.03, 0.08, 0.13, 0.18].iter().any(|&x| hit(face.transform_point3(pose[k].transform_point3(Vec3::X * x))))));
+                all += 1;
+            }
+        }
+        assert!(all > 1000 && across * 50 < all, "{across} of {all}");
     }
 
     #[test]

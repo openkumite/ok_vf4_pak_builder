@@ -361,7 +361,11 @@ fn image_texture(r: &Renderer, p: &ok_pak_assets::vf4::Part, t: &ok_pak_assets::
         }
         rgba
     };
-    r.texture_addressed(t.width, t.height, &opaque(t), [p.tiled, p.tiled_v])
+    // (always filtered, as the PS2's: sharp texels of brick and marble sparkle as the camera moves)
+    match [p.tiled, p.tiled_v] {
+        [true, true] => r.texture_filtered(t.width, t.height, &opaque(t)),
+        axes => r.texture_addressed(t.width, t.height, &opaque(t), axes),
+    }
 }
 
 /// A part's lighting for kumite_render: 5, or 6 for chrome plus a tenth of its highlight over the tint already in its
@@ -640,8 +644,12 @@ impl Arena {
                     .iter()
                     .zip(&p.colors)
                     .map(|(v, c)| StaticVertex {
-                        // (the harbour's water shows a second sky exactly where the stage's own is: behind it)
-                        pos: if stage_code == "HBR" && p.display == Some(2) { v.pos.map(|x| if x.abs() > 100.0 { x * 1.01 } else { x }) } else { v.pos },
+                        // (what the water shows lies exactly on the harbour's own sky and the cave's own rock: behind them)
+                        pos: match stage_code {
+                            "HBR" if p.display == Some(2) => v.pos.map(|x| if x.abs() > 100.0 { x * 1.01 } else { x }),
+                            "CAV" | "CAV_OLD" if p.display == Some(2) => [v.pos[0] * 1.004, v.pos[1] - 0.03, v.pos[2] * 1.004],
+                            _ => v.pos,
+                        },
                         uv: v.uv,
                         color: lit_stage_color(*c, Vec3::from(v.normal), p, scenery_light.as_ref()),
                         cell: [0.0; 4],
@@ -1031,6 +1039,38 @@ impl Loader {
     }
 }
 
+/// What of a fighter marks snow and dust, the right and left foot and the hips, and where its breath comes from.
+fn ground_points(setup: &Setup, i: usize, f: &vf4::fight::Fighter) -> ([Option<Vec3>; 3], Option<Vec3>) {
+    let pose = setup.pose(i, f);
+    let joint = |name: &str| setup.fighters[i].joints.iter().position(|j| j.name == name).and_then(|j| pose.get(j));
+    (["k_asi_r", "k_asi_l", "k_kosi"].map(|name| joint(name).map(|m| m.w_axis.truncate())), joint("j_kubi").map(|head| head.transform_point3(MOUTH)))
+}
+
+/// The camera of the flight over the arena or of the fighter entering.
+fn entrance_shot(setup: &Setup, fight: &Fight) -> Option<vf4::camera::Shot> {
+    let entrance = fight.entrance.as_ref()?;
+    if let Some((n, t)) = entrance.flight() {
+        return setup.cameras.flight(n, t);
+    }
+    let (i, pick) = entrance.entering()?;
+    let f = &fight.f[i];
+    setup.cameras.intro(setup.fighters[i].char_id, pick, (f.mot.f - 1.0).max(0.0), setup.model_transform(i, f), f.mot.mirror, &setup.stage)
+}
+
+/// game_appose_disp's Console_Mask bars and the white between them, on its 480 lines.
+fn draw_entrance(p: &Painter, e: &vf4::fight::Entrance) {
+    let picture = art::fit(p.screen);
+    let bar = |from: f32, to: f32, colour: Color32| {
+        let y = |line: f32| picture.top() + picture.height() * line / 480.0;
+        p.rect_filled(Rect::from_min_max(pos2(p.screen.left(), y(from)), pos2(p.screen.right(), y(to))), 0.0, colour);
+    };
+    let (black, white) = e.cover();
+    bar(60.0, 388.0, Color32::from_rgba_unmultiplied(240, 240, 240, (white * 255.0) as u8));
+    bar(0.0, 60.0, Color32::BLACK);
+    bar(388.0, 480.0, Color32::BLACK);
+    p.rect_filled(p.screen, 0.0, Color32::from_black_alpha((black * 255.0) as u8));
+}
+
 /// The winner's own camera while fighter `i` of `setup` poses.
 fn winner_shot(setup: &Setup, i: usize, f: &vf4::fight::Fighter) -> Option<vf4::camera::Shot> {
     let motion = setup.info(i, &f.mot.name).filter(|_| f.state == vf4::fight::State::Win)?;
@@ -1234,9 +1274,7 @@ impl Scene {
             self.bodies[i].step_cloth(&self.setup, &self.fight, i, None);
             let f = &self.fight.f[i];
             if (self.snow.is_some() || self.scenery.is_some()) && !f.air {
-                let pose = self.setup.pose(i, f);
-                let joint = |name: &str| self.setup.fighters[i].joints.iter().position(|j| j.name == name).and_then(|j| pose.get(j));
-                let points = ["k_asi_r", "k_asi_l", "k_kosi"].map(|name| joint(name).map(|m| m.w_axis.truncate()));
+                let (points, mouth) = ground_points(&self.setup, i, f);
                 if let Some(snow) = &mut self.snow {
                     points.iter().enumerate().filter_map(|(probe, p)| Some((probe, (*p)?))).for_each(|(probe, p)| snow.contact(i, probe, p));
                 }
@@ -1245,8 +1283,8 @@ impl Scene {
                 {
                     scenery.touch(i, [right, left, hips]);
                 }
-                if let (Some(scenery), Some(head)) = (&mut self.scenery, joint("j_kubi")) {
-                    scenery.breathe(i, head.transform_point3(MOUTH), f.hp as f32 / vf4::fight::MAX_HP as f32);
+                if let (Some(scenery), Some(mouth)) = (&mut self.scenery, mouth) {
+                    scenery.breathe(i, mouth, f.hp as f32 / vf4::fight::MAX_HP as f32);
                 }
             }
         }
@@ -1342,13 +1380,7 @@ impl Scene {
             if let Some((_, view)) = winner {
                 shot = view;
             }
-            let cameras = &self.setup.cameras;
-            let entrance = self.fight.entrance.as_ref();
-            if let Some(view) = entrance.and_then(|e| e.flight()).and_then(|(n, t)| cameras.flight(n, t)).or_else(|| {
-                let (i, pick) = entrance?.entering()?;
-                let f = &self.fight.f[i];
-                cameras.intro(self.setup.fighters[i].char_id, pick, (f.mot.f - 1.0).max(0.0), self.setup.model_transform(i, f), f.mot.mirror, &self.setup.stage)
-            }) {
+            if let Some(view) = entrance_shot(&self.setup, &self.fight) {
                 shot = view;
             }
             film(&mut self.camera, shot);
@@ -1516,17 +1548,7 @@ impl Scene {
     /// The HUD over the picture, unless something covers it (`show`).
     pub fn overlay(&mut self, p: &Painter, show: bool) {
         if let Some(e) = &self.fight.entrance {
-            // game_appose_disp's Console_Mask bars and the white between them, on its 480 lines
-            let picture = art::fit(p.screen);
-            let bar = |from: f32, to: f32, colour: Color32| {
-                let y = |line: f32| picture.top() + picture.height() * line / 480.0;
-                p.rect_filled(Rect::from_min_max(pos2(p.screen.left(), y(from)), pos2(p.screen.right(), y(to))), 0.0, colour);
-            };
-            let (black, white) = e.cover();
-            bar(60.0, 388.0, Color32::from_rgba_unmultiplied(240, 240, 240, (white * 255.0) as u8));
-            bar(0.0, 60.0, Color32::BLACK);
-            bar(388.0, 480.0, Color32::BLACK);
-            p.rect_filled(p.screen, 0.0, Color32::from_black_alpha((black * 255.0) as u8));
+            draw_entrance(p, e);
             return;
         }
         let celebrating = self.posing().is_some();

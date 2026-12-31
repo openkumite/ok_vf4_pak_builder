@@ -233,7 +233,9 @@ impl Melee {
     /// In a throw, which nobody else can reach into.
     fn held(&self, s: &Party, i: usize) -> bool {
         let thrown = |k: usize| self.f[k].state == State::Thrown || self.borrowed(s, k);
-        thrown(i) || self.mutual(i) && thrown(self.target[i])
+        let t = self.target[i];
+        // (one knocked out keeps the throw's last pose: it is over for the thrower)
+        thrown(i) || self.mutual(i) && thrown(t) && (self.alive(t) || self.f[i].state == State::Throw)
     }
 
     /// The nearest enemy left, the present one while no other is clearly nearer.
@@ -295,7 +297,12 @@ impl Melee {
         for i in 0..SEATS {
             if let Some(mut cpu) = self.cpu[i].take() {
                 let fight = self.view(i);
-                pads[i] = if self.alive(i) { Buttons::of_cpu(cpu.pad(&fight.seen(s.pair(i, self.target[i]), 0)), fight.toward_right(0)) } else { Buttons::default() };
+                // (one that struck on at a fallen enemy would never be free to turn to the next)
+                pads[i] = if self.alive(i) && (self.alive(self.target[i]) || self.f[i].state == State::Down) {
+                    Buttons::of_cpu(cpu.pad(&fight.seen(s.pair(i, self.target[i]), 0)), fight.toward_right(0))
+                } else {
+                    Buttons::default()
+                };
                 self.cpu[i] = Some(cpu);
             }
         }
@@ -530,7 +537,17 @@ mod tests {
         }
     }
 
-    /// Whoever is struck from the side while facing another is hurt once and turns on the striker.
+    /// One knocked out by a throw keeps lying as the throw left it: the thrower goes on to the next all the same.
+    #[test]
+    fn a_thrower_turns_from_the_fallen_to_the_next() {
+        let Some(s) = party() else { return };
+        let mut m = begun(&s, Rule::Free);
+        assert_eq!((m.target[0], m.target[2]), (2, 0));
+        (m.f[2].hp, m.f[2].state) = (0, State::Thrown);
+        m.step(&s, [Buttons::default(); 4]);
+        assert!(m.alive(m.target[0]));
+    }
+
     #[test]
     fn all_four_enter_after_one_flight() {
         let Some(s) = party() else { return };
@@ -556,6 +573,7 @@ mod tests {
         assert!(m.frame - from < 30, "Start ends them all");
     }
 
+    /// Whoever is struck from the side while facing another is hurt once and turns on the striker.
     #[test]
     fn a_blow_from_the_side_lands() {
         let Some(s) = party() else { return };
@@ -645,7 +663,7 @@ mod tests {
         let play = |(k, stage): (usize, &str)| {
             let s = party_at(stage).unwrap();
             let mut m = Melee::new(&s, if k % 2 == 0 { Rule::Free } else { Rule::Teams }, std::array::from_fn(|i| Cpu::new(&ai, s.data(i).char_id, i as u32 + 1)), 7);
-            let (mut fell, mut dead) = ([false; 4], [0; 4]);
+            let (mut fell, mut dead, mut lost) = ([false; 4], [0; 4], [0; 4]);
             while m.phase != Phase::Over && m.frame < 40_000 {
                 m.step(&s, [Buttons::default(); 4]);
                 for i in 0..4 {
@@ -653,6 +671,9 @@ mod tests {
                     let f = &m.f[i];
                     dead[i] = if f.hp <= 0 && !f.out { dead[i] + 1 } else { 0 };
                     assert!(dead[i] < 180 || !f.state.free(), "{stage}: {i} stands knocked out");
+                    // (a throw or a combo may first come to its end)
+                    lost[i] = if m.phase == Phase::Fight && m.alive(i) && !m.alive(m.target[i]) { lost[i] + 1 } else { 0 };
+                    assert!(lost[i] < 300, "{stage}: {i} stays with the fallen");
                 }
             }
             println!("{stage}: {} frames, wins {:?}, fell {fell:?}", m.frame, m.wins);

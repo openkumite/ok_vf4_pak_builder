@@ -281,15 +281,12 @@ impl Hud {
         frame(self, &mut put, 1, 2, (32.0, 32.0), 21.0);
         frame(self, &mut put, 1, 2, (312.0, 32.0), 21.0);
         if seats > 2 {
-            // (the second row: the same without the timer in the middle)
+            // (the second row: the same)
             let dy = row(seats, 1).1;
-            for (file, uv, xy) in self.cels("dsp_ingame_1evo", 1, 0, (256.0, 224.0 + dy), 1.0, |_| true) {
-                if !(100.0..412.0).contains(&xy[0]) {
-                    put(self, &file, uv, xy, 1.0);
-                }
-            }
-            frame(self, &mut put, 1, 2, (32.0, 32.0 + dy), 24.0);
-            frame(self, &mut put, 1, 2, (288.0, 32.0 + dy), 24.0);
+            frame(self, &mut put, 1, 1, (256.0, 224.0 + dy), 1.0);
+            frame(self, &mut put, 1, 2, (32.0, 32.0 + dy), 21.0);
+            frame(self, &mut put, 1, 2, (312.0, 32.0 + dy), 21.0);
+            frame(self, &mut put, 1, 3, (256.0, 224.0 + dy), 1.0);
             if !board.teams {
                 frame(self, &mut put, 6, MATCH_MAX - 1, (256.0, 224.0 + dy), 1.0);
             }

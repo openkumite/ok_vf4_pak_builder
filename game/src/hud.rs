@@ -516,16 +516,16 @@ impl Hud {
 
 #[cfg(test)]
 mod tests {
-    /// DrawEnergy's trail: a hit leaves its damage white and red; the red waits 100 frames after the combo, then
-    /// drains a little faster each 100 frames.
     #[test]
     fn wide_bars_run_from_the_edge_to_the_timer() {
-        for (x, moved) in [(22.0, -100.0), (224.0, 0.0), (290.0, 0.9900990099), (490.0, 100.0)] {
+        for (x, moved) in [(22.0, -100.0), (224.0, 0.0), (290.0, 0.990_099), (490.0, 100.0)] {
             assert!((super::stretch(100.0, x, 234.0, 32.0) - moved).abs() < 0.01, "{x}");
         }
         assert_eq!([207.0, 307.0, 16.0, 448.0].map(|x| super::side(100.0, x, 90.0)), [0.0, 0.0, -100.0, 100.0]);
     }
 
+    /// DrawEnergy's trail: a hit leaves its damage white and red; the red waits 100 frames after the combo, then
+    /// drains a little faster each 100 frames.
     #[test]
     fn a_hits_trail_drains_after_the_combo() {
         let mut t = super::Trail { last: 201.0, ..Default::default() };

@@ -1,4 +1,4 @@
-//! Dural's moving scenery comes from EVOEF_DUR, not the stationary ring.
+//! Dural's moving scenery comes from EVOEF_DUR (the old arena's from EF_DUR), not the stationary ring.
 //! The stage effect uses the original vertex colours without STAGE_LIGHT
 //! (black on this stage). Its extra translucent parts follow their groups.
 use super::vf4;
@@ -20,10 +20,11 @@ struct Part {
 
 impl Tunnel {
     pub(super) fn load(r: &Renderer, root: &Path, code: &str) -> Result<Option<Self>> {
-        if code != "DUR" {
-            return Ok(None);
-        }
-        let path = root.join("stages/effects/evoef_dur.glb");
+        let path = root.join(match code {
+            "DUR" => "stages/effects/evoef_dur.glb",
+            "DUR_OLD" => "stages/effects/ef_dur.glb",
+            _ => return Ok(None),
+        });
         if !kumite_fs::exists(&path) {
             crate::note!("VF4 pack has no Dural tunnel. Convert the disc again for moving scenery.");
             return Ok(None);

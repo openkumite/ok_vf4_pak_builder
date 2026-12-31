@@ -364,6 +364,17 @@ fn image_texture(r: &Renderer, p: &ok_pak_assets::vf4::Part, t: &ok_pak_assets::
     r.texture_addressed(t.width, t.height, &opaque(t), [p.tiled, p.tiled_v])
 }
 
+/// A part's lighting for kumite_render: 5, or 6 for chrome plus a tenth of its highlight over the tint already in its
+/// texture (Dural's body: 1 over 0.5), at most 4. An older engine takes any of these for plain 6.
+fn lighting(p: &ok_pak_assets::vf4::Part) -> f32 {
+    if p.mapping_flags & 0x0c == 0 {
+        return 5.0;
+    }
+    // shortcut: one grey strength, a coloured highlight needs its own vertex colour
+    let (shine, tint) = (p.specular.iter().sum::<f32>(), p.color[..3].iter().sum::<f32>());
+    6.0 + (shine / tint.max(0.1)).min(4.0) / 10.0
+}
+
 pub fn body(r: &Renderer, model: &Model, rig: &[vf4::data::Joint], shadow: bool) -> Body {
     let joints = model.joints.iter().zip(&model.inverse_bind).map(|(name, ib)| (rig.iter().position(|j| &j.name == name).unwrap_or(0), *ib)).collect();
     let mut pieces = model
@@ -395,7 +406,7 @@ pub fn body(r: &Renderer, model: &Model, rig: &[vf4::data::Joint], shadow: bool)
                     normal: v.normal,
                     // set_rob_alpha_mode (0x2bbe90), TEST 0x5140B:
                     // alpha >= 64/128 writes depth; lower alpha blends only.
-                    look: [if p.display_flags & 0x4000 != 0 { -1.0 } else { 0.0 }, if p.mapping_flags & 0x0c != 0 { 6.0 } else { 5.0 }, p.ambient, 128.0 / 255.0],
+                    look: [if p.display_flags & 0x4000 != 0 { -1.0 } else { 0.0 }, lighting(p), p.ambient, 128.0 / 255.0],
                 })
                 .collect();
             // (the blended parts drawn after the others)
@@ -1754,7 +1765,7 @@ mod tests {
     }
 
     #[test]
-    fn stage_light_leaves_painted_scenery_alone() {
+    fn stage_light_leaves_painted_scenery_alone_and_chrome_shines() {
         use glam::Vec3;
         let part = |has_colors| ok_pak_assets::vf4::Part {
             material: None,
@@ -1780,6 +1791,9 @@ mod tests {
         assert_eq!(super::lit_stage_color([0.5; 4], Vec3::Y, &part(true), Some(&light)), [0.5; 4]);
         let lit = super::lit_stage_color([1.0; 4], Vec3::Y, &part(false), Some(&light));
         assert!((Vec3::from_slice(&lit[..3]) - Vec3::new(1.4, 1.42, 1.42)).length() < 1e-6 && lit[3] == 1.0);
+        // (chrome: Dural's body, and a tint of nothing held within the renderer's 5.5 to 6.5)
+        let chrome = |color| ok_pak_assets::vf4::Part { mapping_flags: 4, specular: [1.0; 3], color, ..part(false) };
+        assert_eq!([super::lighting(&part(false)), super::lighting(&chrome([0.5; 4])), super::lighting(&chrome([0.0; 4]))], [5.0, 6.2, 6.4]);
     }
 
     #[test]

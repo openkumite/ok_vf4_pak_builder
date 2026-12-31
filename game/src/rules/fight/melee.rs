@@ -334,7 +334,8 @@ impl Melee {
                 (struck[i], struck[t]) = (hurt[0] || b.state == State::Thrown, hurt[1] || a.state == State::Thrown);
                 (self.link[t], self.contact_pose[t]) = (back, pose_b);
                 self.f[t] = b;
-            } else if hurt[1] || b.caught.is_some() || b.deflected.is_some() {
+            } else if !b.out && (hurt[1] || b.caught.is_some() || b.deflected.is_some()) {
+                // (`out`, one in a throw is only looked at: its copy must not come back)
                 blows.push(([i, t], b, pose_b, back));
             }
             self.f[i] = a;

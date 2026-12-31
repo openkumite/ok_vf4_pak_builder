@@ -1501,14 +1501,34 @@ fn fog_range(start: f32, end: f32, density: f32) -> [f32; 3] {
 }
 
 /// One VF4 model for a mixed scene, using the same materials, hands and face rig.
-pub struct SoloBody(Body);
+pub struct SoloBody {
+    body: Body,
+    /// Hair and strings on a pose that another game gives the fighter: the fight has them on its own.
+    hair: Option<vf4::secondary::State>,
+    /// Goes on while the fight stands still and another game moves the fighter; a jump of the fight's frame is one here.
+    frame: u64,
+    seen: u64,
+}
 impl SoloBody {
+    fn new(body: Body) -> Self {
+        Self { body, hair: None, frame: 0, seen: 0 }
+    }
     pub fn step(&mut self, setup: &Setup, fight: &Fight, pose: Option<&[Mat4]>) {
-        self.0.step_cloth(setup, fight, 0, pose);
+        self.frame += if fight.frame.wrapping_sub(self.seen) <= 1 { 1 } else { 2 };
+        self.seen = fight.frame;
+        let data = &setup.fighters[0];
+        let own = pose.is_none().then(|| setup.pose(0, &fight.f[0]));
+        let posed = pose.or(own.as_deref()).unwrap_or_default();
+        if pose.is_some() {
+            self.hair.get_or_insert_default().step(&data.secondary, posed, setup.stage.floor_y, self.frame);
+        } else {
+            self.hair = None;
+        }
+        self.body.advance_cloth(posed, &data.joints, &data.spheres, setup.stage.floor_y, self.frame);
     }
     pub fn load(r: &Renderer, setup: &Setup) -> Result<Self> {
         let data = &setup.fighters[0];
-        Ok(Self(FighterModels::read(data)?.upload(r, data)))
+        Ok(Self::new(FighterModels::read(data)?.upload(r, data)))
     }
     pub fn draw<'a>(&'a self, r: &Renderer, setup: &Setup, fight: &Fight, pose: Option<&[Mat4]>) -> Result<Vec<&'a SkinnedModel>> {
         let i = 0;
@@ -1516,6 +1536,9 @@ impl SoloBody {
         let f = &fight.f[0];
         let mut worlds = pose.map_or_else(|| setup.pose(i, f), |p| p.to_vec());
         let data = &setup.fighters[i];
+        if let (Some(hair), Some(_)) = (&self.hair, pose) {
+            hair.apply(&data.secondary, &mut worlds);
+        }
         if let Some(motion) = face_motion
             && let Some(head) = data.joints.iter().position(|j| j.name == "j_kubi")
         {
@@ -1530,7 +1553,7 @@ impl SoloBody {
                 }
             }
         }
-        let body = &self.0;
+        let body = &self.body;
         body.upload(r, &worlds);
         if let (Some(talking), Some((_, rig)), Some(motion)) = (&body.talking, &setup.fighters[i].talking_face, face_motion) {
             let deltas = rig.deltas(&motion.ch, f.mot.f);
@@ -1557,7 +1580,7 @@ impl SoloBody {
             })
         });
         let shown = [format!("hand_l_{}", s[0]), format!("hand_r_{}", s[1])];
-        let b = &self.0;
+        let b = &self.body;
         let face = b
             .talking
             .as_ref()

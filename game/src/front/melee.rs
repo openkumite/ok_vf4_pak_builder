@@ -56,7 +56,7 @@ impl Four {
         });
         let mut four = Self {
             music: super::music(root, &loader.stage_code, party.data(0).char_id),
-            bodies: std::mem::take(&mut loader.bodies).into_iter().map(SoloBody).collect(),
+            bodies: std::mem::take(&mut loader.bodies).into_iter().map(SoloBody::new).collect(),
             camera: arena.camera,
             orbit: None,
             back: 0.0,

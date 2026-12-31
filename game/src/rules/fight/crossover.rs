@@ -180,6 +180,7 @@ impl Fight {
         self.frame += 1;
         self.tick(s, 0, None);
         self.build(s, 0);
+        self.step_secondary(s, 1);
     }
 
     pub fn crossover_step(&mut self, s: &Setup, pad: Buttons, other: &View, screen_right: Vec3) {

@@ -5,7 +5,7 @@
 use crate::art;
 use crate::rules as vf4;
 use crate::rules::fight::melee::{Melee, Rule};
-use crate::rules::fight::{Fight, Phase, MAX_HP};
+use crate::rules::fight::{Fight, Fighter, Phase, State, MAX_HP};
 use kumite_sdk::ui::{pos2, vec2, Color32, Painter, Rect, Texture};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -16,8 +16,6 @@ use std::path::{Path, PathBuf};
 struct Trail {
     /// +0: frames since the last hit, to 30 (the white's fade)
     since: i32,
-    /// +4: frames the red has been draining
-    drain: i32,
     /// +8: the health last seen
     last: f32,
     /// +0xc: the last hit's damage (white)
@@ -30,7 +28,7 @@ impl Trail {
     /// One frame: the side's health and its combo count (F+0x242).
     fn step(&mut self, hp: f32, combo: i32) {
         if hp < self.last {
-            (self.since, self.drain, self.hit, self.last) = (0, 0, self.last - hp, hp);
+            (self.since, self.hit, self.last) = (0, self.last - hp, hp);
             // (F+0x242 < 2: a new combo)
             if combo < 2 {
                 self.combo = 0.0;
@@ -41,11 +39,10 @@ impl Trail {
             *self = Trail { last: hp, ..Default::default() };
         }
         self.since = (self.since + 1).min(30);
-        // the red drains by drain / 100 a frame once the combo is over (F+0x242 0)
-        if self.combo > 0.0 && combo == 0 {
-            self.combo = (self.combo - (self.drain / 100) as f32).max(0.0);
+        // (a film of the original: the red goes, about 2 a frame, once the victim is free again; 10 frames after a K.O.)
+        if combo == 0 || (hp <= 0.0 && self.since > 10) {
+            self.combo = (self.combo - 2.0).max(0.0);
             self.hit = self.hit.min(self.combo);
-            self.drain += 1;
         }
     }
 }
@@ -73,15 +70,20 @@ pub struct Board {
     pub teams: bool,
 }
 
+/// The combo a fighter is in; one who lies on the ground is not out of it yet.
+fn caught(f: &Fighter) -> i32 {
+    f.combo.max((f.state == State::Down).into())
+}
+
 impl From<&Fight> for Board {
     fn from(f: &Fight) -> Self {
-        Self { fighters: f.f.iter().map(|f| (f.hp, f.combo, f.wins, f.drinks)).collect(), time: f.time, phase: f.phase, pt: f.pt, round: f.round, judge: f.judge(), teams: false }
+        Self { fighters: f.f.iter().map(|f| (f.hp, caught(f), f.wins, f.drinks)).collect(), time: f.time, phase: f.phase, pt: f.pt, round: f.round, judge: f.judge(), teams: false }
     }
 }
 
 impl From<&Melee> for Board {
     fn from(m: &Melee) -> Self {
-        Self { fighters: m.f.iter().map(|f| (f.hp, f.combo, f.wins, f.drinks)).collect(), time: m.time, phase: m.phase, pt: m.pt, round: m.round, judge: m.verdict, teams: m.rule == Rule::Teams }
+        Self { fighters: m.f.iter().map(|f| (f.hp, caught(f), f.wins, f.drinks)).collect(), time: m.time, phase: m.phase, pt: m.pt, round: m.round, judge: m.verdict, teams: m.rule == Rule::Teams }
     }
 }
 
@@ -114,12 +116,22 @@ pub struct Hud {
     tex: HashMap<String, Option<Texture>>,
 }
 
-/// How far the wide HUD (`wide` window pixels a side) moves what is centred at x of the 512-wide screen `screen`.
-fn side(screen: Rect, wide: f32, x: f32) -> f32 {
-    let d = (x - 256.0) * 368.0 / 512.0;
-    // (what is within this of the middle, the timer, stays there)
-    let moved = if d.abs() <= 16.0 { 0.0 } else { wide.copysign(d) };
-    screen.translate(vec2(moved, 0.0)).left() - screen.left()
+/// How far the wide HUD (`wide` window pixels a side) moves what is centred at x of the 512-wide screen: out with its
+/// side, but what is within `near` of the middle (the timer and what stands by it) stays there.
+fn side(wide: f32, x: f32, near: f32) -> f32 {
+    let d = x - 256.0;
+    if d.abs() <= near {
+        0.0
+    } else {
+        wide.copysign(d)
+    }
+}
+
+/// How far the wide HUD moves x of a life bar or its rails, whose ends are `outer` and `inner` from the middle: the outer
+/// one out with its side, the inner one not at all, so that the bar still runs up to the timer.
+fn stretch(wide: f32, x: f32, outer: f32, inner: f32) -> f32 {
+    let d = x - 256.0;
+    (wide * ((d.abs() - inner) / (outer - inner)).clamp(0.0, 1.0)).copysign(d)
 }
 
 /// `face_ofs` 0x54fea0: the gam_con_face layouts' frame for each character id (AKI SAR LAU SHN JEF PAI JAK KAG LIO WLF
@@ -199,12 +211,20 @@ impl Hud {
         let at = |x: f32, y: f32| pos2(screen.left() + x * screen.width() / 512.0, screen.top() + y * screen.height() / 448.0);
         // (the wide HUD: a cel moved out by its middle's side; the round messages stay whole)
         let wide = std::cell::Cell::new(self.wide_room(p));
+        let training = self.training.is_some();
         let mut put = |hud: &mut Self, file: &str, uv: [f32; 4], xy: [f32; 4], alpha: f32| {
             let Some(t) = hud.texture(file) else { return };
             let [w, h] = t.size().map(|s| s.max(1) as f32);
-            let (a, b) = (at(xy[0], xy[1]), at(xy[2], xy[3]));
+            let moved = |x: f32| match (xy[2] - xy[0]).abs() {
+                // (the bars' columns; the dark win marks are on the same sheet)
+                _ if uv[2] - uv[0] == 1.0 => stretch(wide.get(), x, 234.0, 32.0),
+                // (the rails)
+                w if w > 150.0 && !training => stretch(wide.get(), x, 224.0, 56.0),
+                _ => side(wide.get(), (xy[0] + xy[2]) / 2.0, if training { 22.0 } else { 90.0 }),
+            };
+            let (a, b) = (at(xy[0], xy[1]) + vec2(moved(xy[0]), 0.0), at(xy[2], xy[3]) + vec2(moved(xy[2]), 0.0));
             // (a mirrored cel: its corners the other way round)
-            let rect = Rect::from_two_pos(a, b).translate(vec2(side(screen, wide.get(), (xy[0] + xy[2]) / 2.0), 0.0));
+            let rect = Rect::from_two_pos(a, b);
             let (mut u0, mut v0, mut u1, mut v1) = (uv[0] / w, uv[1] / h, uv[2] / w, uv[3] / h);
             if xy[0] > xy[2] {
                 (u0, u1) = (u1, u0);
@@ -240,16 +260,18 @@ impl Hud {
             let (top, bottom) = (38.0 + dy, 51.0 + dy);
             put(self, black, [0.0, 0.0, 1.0, 13.0], if i == 0 { [22.0, top - 2.0, 224.0, bottom] } else { [291.0, top - 2.0, 493.0, bottom] }, 1.0);
             let fade = 1.0 - 0.7 * t.since as f32 / 30.0;
+            // (each strip is a little wider than its value)
+            let [alive, red, white] = [hp as f32, combo, hit].map(|v| if v > 0.0 { 1.0 } else { 0.0 });
             if i == 0 {
                 let left = 222.0 - life;
-                put(self, bar, [8.0, 0.0, 9.0, 13.0], [left - combo, top, left + 1.0, bottom], 1.0);
-                put(self, bar, [16.0, 0.0, 17.0, 13.0], [left - hit, top, left + 1.0, bottom], fade);
-                put(self, bar, [0.0, 0.0, 1.0, 13.0], [left, top, left + life + 2.0, bottom], 1.0);
+                put(self, bar, [8.0, 0.0, 9.0, 13.0], [left - combo, top, left + 1.0, bottom], red);
+                put(self, bar, [16.0, 0.0, 17.0, 13.0], [left - hit, top, left + 1.0, bottom], fade * white);
+                put(self, bar, [0.0, 0.0, 1.0, 13.0], [left, top, left + life + 2.0, bottom], alive);
             } else {
                 let right = 292.0 + life;
-                put(self, bar, [8.0, 0.0, 9.0, 13.0], [right - 1.0, top, right + combo, bottom], 1.0);
-                put(self, bar, [16.0, 0.0, 17.0, 13.0], [right - 1.0, top, right + hit, bottom], fade);
-                put(self, bar, [0.0, 0.0, 1.0, 13.0], [290.0, top, right, bottom], 1.0);
+                put(self, bar, [8.0, 0.0, 9.0, 13.0], [right - 1.0, top, right + combo, bottom], red);
+                put(self, bar, [16.0, 0.0, 17.0, 13.0], [right - 1.0, top, right + hit, bottom], fade * white);
+                put(self, bar, [0.0, 0.0, 1.0, 13.0], [290.0, top, right, bottom], alive);
             }
         }
         // inGameInitPrioGauge 0x256c40: the console (layout 1 frame 0), its middle pieces stretched 21 times from 32 and
@@ -364,7 +386,7 @@ impl Hud {
         let mut put = |file: &str, uv: [f32; 4], xy: [f32; 4], color| {
             let Some(tex) = self.texture(file) else { return };
             let [w, h] = tex.size().map(|v| v as f32);
-            let rect = Rect::from_min_max(at(xy[0], xy[1]), at(xy[2], xy[3])).translate(vec2(side(screen, wide, (xy[0] + xy[2]) / 2.0), 0.0));
+            let rect = Rect::from_min_max(at(xy[0], xy[1]), at(xy[2], xy[3])).translate(vec2(side(wide, (xy[0] + xy[2]) / 2.0, 22.0), 0.0));
             p.image(tex.id(), rect, Rect::from_min_max(pos2(uv[0] / w, uv[1] / h), pos2(uv[2] / w, uv[3] / h)), color);
         };
         for (seat, id) in char_ids.into_iter().enumerate() {
@@ -499,21 +521,31 @@ impl Hud {
 
 #[cfg(test)]
 mod tests {
-    /// DrawEnergy's trail: a hit leaves its damage white and red; the red waits 100 frames after the combo, then
-    /// drains a little faster each 100 frames.
+    #[test]
+    fn wide_bars_run_from_the_edge_to_the_timer() {
+        for (x, moved) in [(22.0, -100.0), (224.0, 0.0), (290.0, 0.990_099), (490.0, 100.0)] {
+            assert!((super::stretch(100.0, x, 234.0, 32.0) - moved).abs() < 0.01, "{x}");
+        }
+        assert_eq!([207.0, 307.0, 16.0, 448.0].map(|x| super::side(100.0, x, 90.0)), [0.0, 0.0, -100.0, 100.0]);
+    }
+
+    /// A hit leaves its damage white and red until the combo is over; a K.O. empties the bar at once.
     #[test]
     fn a_hits_trail_drains_after_the_combo() {
         let mut t = super::Trail { last: 201.0, ..Default::default() };
         t.step(181.0, 1);
         t.step(171.0, 2);
         assert_eq!((t.hit, t.combo), (10.0, 30.0));
-        // (the combo over: 100 frames at 0, then 1 a frame)
-        for _ in 0..100 {
-            t.step(171.0, 0);
-        }
+        t.step(171.0, 2);
         assert_eq!(t.combo, 30.0);
+        // (the combo over)
         t.step(171.0, 0);
-        assert_eq!((t.combo, t.hit), (29.0, 10.0));
+        assert_eq!((t.combo, t.hit), (28.0, 10.0));
+        t.step(0.0, 1);
+        for _ in 0..100 {
+            t.step(0.0, 1);
+        }
+        assert_eq!((t.combo, t.hit), (0.0, 0.0));
         // (a new round's full health clears it)
         t.step(201.0, 0);
         assert_eq!((t.combo, t.hit), (0.0, 0.0));

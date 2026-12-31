@@ -140,6 +140,13 @@ pub struct Mot {
     blend: Option<Blend>,
 }
 
+/// The gourd on a hand's joint (`hyoutan_r_pos0`, `hyoutan_r_xang/yang/zang`); the left hand's is its mirror image.
+fn gourd_grip(right: bool) -> Mat4 {
+    let side = if right { 1.0 } else { -1.0 };
+    let angle = |a: u16| f32::from(a as i16) / 65536.0 * TAU;
+    Mat4::from_translation(Vec3::new(0.119, -0.054, -0.069 * side)) * Mat4::from_rotation_z(angle(0x3ddd)) * Mat4::from_rotation_y(angle(0x8d5f) * side) * Mat4::from_rotation_x(angle(0xc82e) * side)
+}
+
 /// The fence side a place is toward (+x, -x, +z, -z), the ring centred on the origin.
 fn fence_side(p: Vec3) -> usize {
     if p.x.abs() >= p.z.abs() {
@@ -732,8 +739,23 @@ impl Setup {
         let mut pose = self.pose_at(i, f, false);
         if !pose.is_empty() {
             f.secondary.apply(&self.fighters[i].secondary, &mut pose);
+            self.place_gourd(i, f, &mut pose);
         }
         pose
+    }
+
+    /// Shun's gourd hangs from the swinging cord's last link, or is in the hand his motion takes it in.
+    fn place_gourd(&self, i: usize, f: &Fighter, pose: &mut [Mat4]) {
+        let joints = &self.fighters[i].joints;
+        let find = |name: &str| joints.iter().position(|j| j.name == name);
+        let (Some(gourd), Some(cord)) = (find("t_hyoutan"), find("j_ex_29")) else { return };
+        let hand = self.info(i, &f.mot.name).map_or(0, |m| m.gourd_hand_at(f.mot.f as i32));
+        let right = (hand == 2) != f.mot.mirror;
+        let place = match find(if right { "k_te_r" } else { "k_te_l" }) {
+            Some(k) if hand != 0 => pose[k] * gourd_grip(right),
+            _ => pose[cord] * Mat4::from_cols_array(&joints[cord].inv_bind) * Mat4::from_cols_array(&joints[gourd].inv_bind).inverse(),
+        };
+        pose[gourd] = place;
     }
 
     /// Fighter `f`'s motion centre in world space (F+0x8c, node 46).
@@ -1126,6 +1148,10 @@ impl Fight {
     }
 
     fn stance(&mut self, s: &Setup, i: usize) {
+        // (a throw that leaves its victim standing can still knock out)
+        if self.f[i].hp <= 0 && self.play(s, i, "VFX_CHUUDAN_FINISH", false, End::Fall, Some(State::Falling)) {
+            return;
+        }
         let crouch = self.f[i].crouch;
         let name = if crouch { s.basic(i, self.f[i].style, 1) } else { s.basic(i, self.f[i].style, 0) }.map(str::to_string);
         if let Some(n) = name {
@@ -1765,8 +1791,9 @@ impl Fight {
                 {
                     self.win_pose(s, w);
                 }
-                let pose_finished = self.winner.is_none_or(|w| self.f[w].state != State::Win || self.f[w].mot.f >= self.f[w].mot.len as f32);
-                if self.pt >= 330 && pose_finished {
+                // (the winner's motion over, the original cuts away at once)
+                let posed = self.winner.filter(|&w| self.f[w].state == State::Win).map(|w| self.f[w].mot.f >= self.f[w].mot.len as f32);
+                if posed.unwrap_or(self.pt >= 330) {
                     if self.f.iter().any(|f| f.wins >= WINS) {
                         self.phase = Phase::Over;
                         self.pt = 0;
@@ -1777,7 +1804,7 @@ impl Fight {
                 }
             }
             Phase::Over => {
-                if self.pt == 420 {
+                if self.pt == 60 {
                     for f in &mut self.f {
                         f.wins = 0;
                     }
@@ -3788,9 +3815,8 @@ impl Fight {
         // act_rc_nage_main 0x209278..0x209380: starting on frame two,
         // the thrower aligns its anchor and heading to the receiver. The
         // receiver first applies its own motion entry/exit rotations.
-        // (the thrower's motion mirrored when the two stand in different stances: PCSX2, Akira's throw on the dummy
-        // (in the other stance here) kneels left knee forward and drifts to the camera's side as ours then does)
-        // shortcut: the rule is read off one trace, not the code; check a same-stance throw (Brad) in PCSX2
+        // (the pair is authored together, so the thrower's motion is mirrored as the receiver's is: otherwise the
+        // hands miss and the two pass through each other)
         let st = self.f[a].stance;
         let attacker_base_change = if ground_alignment { self.f[v].yaw - self.f[a].yaw } else { 0.0 };
         if ground_alignment {
@@ -3802,7 +3828,7 @@ impl Fight {
             self.f[a].yaw = self.f[v].yaw;
             self.f[a].escape_exit_turn = Some(0.0);
         } else {
-            self.f[a].stance = st != self.f[v].stance;
+            self.f[a].stance = self.f[v].stance;
         }
         self.f[a].vm.throw_started();
         self.play(s, a, &throw, false, End::Recover, Some(State::Throw));
@@ -4237,6 +4263,32 @@ mod tests {
     use glam::Vec3;
 
     #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_thrower_holds_the_receiver_in_every_stance() {
+        let Some(root) = std::env::var_os("OK_VF4_ASSETS") else { return };
+        let s = vf4::setup(std::path::Path::new(&root), ["PAI", "LAU"], "TRA1").unwrap();
+        let spheres = |fight: &super::Fight, i: usize| {
+            let (pose, data) = (s.pose(i, &fight.f[i]), &s.fighters[i]);
+            data.spheres.iter().map(|q| (pose[data.joints.iter().position(|j| j.name == q.joint).unwrap()].transform_point3(Vec3::from(q.offset)), q.radius)).collect::<Vec<_>>()
+        };
+        for (mine, theirs) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut fight = super::Fight::training(&s);
+            fight.place(&s, 1.0);
+            fight.f[0].stance = mine;
+            fight.f[1].stance = theirs;
+            fight.f[0].vm.nage = 0x0500_0000 | s.info(0, "PAI_YOKO_NAGE_L_NA").unwrap().id;
+            fight.throw_connect(&s, 0, 0);
+            for _ in 0..20 {
+                fight.step(&s, [super::Buttons::default(); 2]);
+            }
+            assert_eq!(fight.f[1].state, super::State::Thrown);
+            let (pai, lau) = (spheres(&fight, 0), spheres(&fight, 1));
+            let gap = [7usize, 12].into_iter().flat_map(|h| lau.iter().map(move |v| (h, *v))).map(|(h, v)| pai[h].0.distance(v.0) - v.1 - pai[h].1).fold(9.0, f32::min);
+            assert!(gap < 0.3, "{mine} {theirs}: {gap}");
+        }
+    }
+
+    #[test]
     fn equal_motion_keeps_existing_contact_but_cannot_close_a_gap() {
         for delta in [Vec3::ZERO, Vec3::Y + Vec3::Z] {
             let held = (Vec3::ZERO, delta);
@@ -4277,6 +4329,32 @@ mod tests {
             }
         }
         assert!(fight.f.iter().zip(initial).any(|(f, start)| f.pos.distance(start) > 0.01), "must exercise actual body separation");
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn the_gourd_is_on_the_belt_or_in_the_hand_the_motion_says() {
+        let Some(root) = std::env::var_os("OK_VF4_ASSETS") else { return };
+        let s = vf4::setup(std::path::Path::new(&root), ["SHN", "AKI"], "TRA1").unwrap();
+        let mut f = super::Fight::training(&s).f[0].clone();
+        let joint = |name: &str| s.fighters[0].joints.iter().position(|j| j.name == name).unwrap();
+        let [gourd, left, right] = ["t_hyoutan", "k_te_l", "k_te_r"].map(joint);
+        let mut seen = [0; 3];
+        for (name, m) in &s.fighters[0].moves {
+            for event in m.timeline.iter().filter(|e| e.kind == "gourd") {
+                (f.mot.name, f.mot.f) = (name.clone(), event.frame as f32);
+                for mirror in [false, true] {
+                    f.mot.mirror = mirror;
+                    let pose = s.pose(0, &f);
+                    let from = |k: usize| pose[k].w_axis.truncate().distance(pose[gourd].w_axis.truncate());
+                    let hand = m.gourd_hand_at(event.frame);
+                    let held = [left, right].map(|k| (from(k) - 0.1478).abs() < 0.002);
+                    assert_eq!(held, [1, 2].map(|k| hand != 0 && (hand == k) != mirror), "{name} {hand}");
+                    seen[hand as usize] += 1;
+                }
+            }
+        }
+        assert!(seen[1] > 0 && seen[2] > 0, "{seen:?}");
     }
 
     #[test]

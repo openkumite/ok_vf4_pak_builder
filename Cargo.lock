@@ -2172,7 +2172,7 @@ dependencies = [
 [[package]]
 name = "ok_vf4_converter"
 version = "0.1.0"
-source = "git+https://github.com/openkumite/ok_vf4_converter?branch=main#2651c400ade60444e349cc13fd278e6ba5a32890"
+source = "git+https://github.com/openkumite/ok_vf4_converter?branch=main#a4e5c362c858f4af49a3b1ebbb1cc8a52bd388fc"
 dependencies = [
  "anyhow",
  "encoding_rs",
@@ -2186,7 +2186,7 @@ dependencies = [
 
 [[package]]
 name = "ok_vf4_pak_builder"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "ok_pak_common",
@@ -3648,7 +3648,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vf4_pak"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "ggrs",

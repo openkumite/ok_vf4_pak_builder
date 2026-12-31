@@ -1,12 +1,12 @@
 //! The picture and sound of a match of four (`rules::fight::melee`), each fighter drawn as in a fight of two.
 
-use super::{arg, film, sounds, Arena, Loader, SoloBody};
+use super::{arg, draw_entrance, entrance_shot, film, ground_points, sounds, winner_shot, Arena, Loader, SoloBody};
 use crate::gpu::{Camera, Renderer};
 use crate::hud::{Hud, SEAT_COLOURS};
 use crate::rules::camera::Camera as FightCamera;
 use crate::rules::cpu::Cpu;
 use crate::rules::fight::melee::{Melee, Party, SEATS};
-use crate::rules::fight::{Buttons, Fight, Phase};
+use crate::rules::fight::{Buttons, Fight, Phase, State, MAX_HP};
 use anyhow::{Context, Result};
 use glam::Vec3;
 use kumite_sdk::ui::{pos2, Align2, Color32, FontId, Painter};
@@ -49,7 +49,8 @@ impl Four {
             *cpu = Some(player);
         }
         let seed = arg(&loader.args, "--seed").map(|n| n.parse()).transpose().context("--seed needs a number")?.unwrap_or(1);
-        let melee = Melee::new(&party, loader.four.context("not a match of four")?, cpu, seed);
+        let mut melee = Melee::new(&party, loader.four.context("not a match of four")?, cpu, seed);
+        melee.enter(&party, seed);
         let hud = Hud::load(root, &[0, 1, 2, 3].map(|i| party.data(i).char_id), false).map(|mut h| {
             h.wide = arg(&loader.args, "--hud").as_deref() != Some("original");
             h
@@ -93,6 +94,17 @@ impl Four {
             let setup = self.party.pair(i, m.target[i]);
             bank.motion(&mut self.sounds, setup, &m.f[i], (0, i), before);
             self.bodies[i].step(setup, &m.view(i), None);
+            if m.f[i].air || (m.intro.is_some() && m.entering() != Some(i)) {
+                continue;
+            }
+            if let ([Some(right), Some(left), Some(hips)], Some(mouth)) = ground_points(setup, 0, &m.f[i]) {
+                self.arena.snow_contacts(std::iter::once((i, [right, left, hips])));
+                self.arena.breathe(i, mouth, m.f[i].hp as f32 / MAX_HP as f32);
+            }
+        }
+        // shortcut: on the Great Wall's wet floor only seat 0 and its opponent splash; give `Splashes` four when it shows
+        if let Some(wall) = &mut self.arena.great_wall {
+            wall.touch(self.party.pair(0, m.target[0]), &m.view(0));
         }
         for (seats, event) in &m.contacts {
             bank.contact(&mut self.sounds, self.party.pair(seats[0], seats[1]), event, *seats);
@@ -130,6 +142,19 @@ impl Four {
         near.sort_by(|a, b| a.dot(ahead).total_cmp(&b.dot(ahead)));
         self.camera.cutaway = near.first().map(|&first| ([first, near.get(1).copied().unwrap_or(first)], 0.35));
         self.camera.cutaway_all = true;
+        if let Some((at, shot)) = m.shown().find_map(|i| Some((m.f[i].pos, winner_shot(self.party.pair(i, m.target[i]), 0, &m.f[i])?))) {
+            film(&mut self.camera, shot);
+            self.camera.cutaway = Some(([at; 2], 0.35));
+        }
+        if let Some(intro) = &m.intro {
+            if let Some(shot) = entrance_shot(self.party.pair(intro.seat, intro.seat + 1), &intro.fight) {
+                film(&mut self.camera, shot);
+            }
+            (self.camera.cutaway, self.camera.cutaway_all) = (None, false);
+        }
+        // (three arenas have a light of their own for the poses)
+        self.arena.camera.light = self.arena.lights[usize::from(posing(m).is_some())];
+        self.camera.light = self.arena.camera.light;
         let corner = |pick: fn(Vec3, Vec3) -> Vec3| m.f.iter().map(|f| f.pos).reduce(pick).unwrap_or_default().with_y(floor);
         let around = Some([corner(Vec3::min), corner(Vec3::max)]);
         self.camera.shadow = Some(crate::gpu::Shadow { toward: -self.arena.shadow_vec.normalize_or(Vec3::NEG_Y), floor, colour: Vec3::ZERO, alpha: Some(self.arena.shadow_strength), around });
@@ -146,7 +171,7 @@ impl Four {
             })
             .collect();
         let mut models = Vec::new();
-        for (i, fight) in shown.iter().enumerate() {
+        for (i, fight) in shown.iter().enumerate().filter(|&(i, _)| posing(m).map_or(m.intro.is_none(), |alone| alone == i)) {
             let setup = self.party.pair(i, m.target[i]);
             let pose = setup.pose(0, &fight.f[0]);
             if let Some(head) = setup.fighters[0].joints.iter().position(|j| j.name == "j_kubi").and_then(|j| pose.get(j)) {
@@ -168,6 +193,14 @@ impl Four {
 
     /// `names`: who plays each seat.
     pub fn overlay(&mut self, p: &Painter, names: [String; SEATS]) {
+        if let Some(e) = self.melee.intro.as_ref().and_then(|i| i.fight.entrance.as_ref()) {
+            draw_entrance(p, e);
+            return;
+        }
+        // (as in a fight of two, nothing over the winner's own shot)
+        if self.melee.f.iter().any(|f| f.state == State::Win) {
+            return;
+        }
         let view = self.camera.projection(p.screen.width() / p.screen.height()) * self.camera.view();
         let size = p.screen.height() * 15.0 / 448.0;
         for (i, mark) in self.marks.into_iter().enumerate() {
@@ -185,4 +218,9 @@ impl Four {
             h.draw_four(p, &self.melee);
         }
     }
+}
+
+/// The only fighter in the picture, as in a fight of two: the one entering or the first of the winners posing.
+fn posing(m: &Melee) -> Option<usize> {
+    m.entering().or_else(|| m.shown().find(|&i| m.f[i].state == State::Win))
 }

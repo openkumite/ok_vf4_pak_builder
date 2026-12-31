@@ -1,7 +1,7 @@
 //! Native secondary-bone simulation using the retail osage chain definitions.
 //! Fixed 60 Hz, separate from combat collision; snapshots include its state.
-use super::data::{Joint, Sphere};
-use anyhow::{ensure, Result};
+use super::data::Joint;
+use anyhow::{ensure, Context as _, Result};
 use glam::{Mat4, Vec3};
 use serde::Deserialize;
 
@@ -20,6 +20,16 @@ struct JointData {
     gravity: f32,
     limits: [i16; 2],
     rest_angles: [i16; 2],
+    colliders: Vec<ColliderData>,
+}
+#[derive(Deserialize)]
+struct ColliderData {
+    shape: String,
+    joint: String,
+    position: [f32; 3],
+    radius: f32,
+    from: f32,
+    to: f32,
 }
 #[derive(Deserialize)]
 struct ChainData {
@@ -34,6 +44,36 @@ pub struct Link {
     gravity: f32,
     limits: [i16; 2],
     rest_angles: [i16; 2],
+    colliders: Vec<Collider>,
+}
+/// A ball, or a round-ended cylinder along `axis`, on a joint: a link's end stays out of it.
+struct Collider {
+    joint: usize,
+    from: Vec3,
+    axis: Vec3,
+    radius: f32,
+}
+impl Collider {
+    /// Whether the link from `parent` to `p` runs through the shape, its ends on opposite sides.
+    fn pierced(&self, posed: &[Mat4], p: Vec3, parent: Vec3) -> bool {
+        let Some(m) = posed.get(self.joint) else { return false };
+        let (from, axis) = (m.transform_point3(self.from), m.transform_vector3(self.axis));
+        let along = |q: Vec3| (q - from).dot(axis) / axis.length_squared().max(1e-9);
+        let side = |q: Vec3| q - from - axis * along(q).clamp(0.0, 1.0);
+        let (a, b) = (side(parent), side(p));
+        let near = a + (b - a) * (a.dot(a - b) / (b - a).length_squared().max(1e-9)).clamp(0.0, 1.0);
+        a.dot(b) < 0.0 && near.length() < self.radius && (self.axis == Vec3::ZERO || (0.0..=1.0).contains(&along(p)))
+    }
+    fn push(&self, posed: &[Mat4], p: &mut Vec3, away: Vec3) {
+        let Some(m) = posed.get(self.joint) else { return };
+        let (from, axis) = (m.transform_point3(self.from), m.transform_vector3(self.axis));
+        let along = (*p - from).dot(axis) / axis.length_squared().max(1e-9);
+        let centre = from + axis * along.clamp(0.0, 1.0);
+        let side = *p - centre;
+        if side.length_squared() < self.radius * self.radius {
+            *p = centre + side.normalize_or(away) * self.radius;
+        }
+    }
 }
 pub struct Chain {
     pub root: usize,
@@ -44,20 +84,16 @@ pub struct Chain {
 pub struct Rig {
     pub chains: Vec<Chain>,
     gravity: f32,
-    colliders: Vec<(usize, Vec3, f32)>,
 }
 impl Rig {
-    pub fn load(root: &std::path::Path, joints: &[Joint], spheres: &[Sphere]) -> Result<Self> {
+    pub fn load(root: &std::path::Path, code: &str, joints: &[Joint]) -> Result<Self> {
         let file = root.join("gameplay/secondary.json");
         if !kumite_fs::exists(&file) {
             return Ok(Self::default());
         }
         let value: serde_json::Value = serde_json::from_slice(&kumite_fs::read(&file)?)?;
         ensure!(value["format"] == "vf4evo_secondary", "unknown secondary motion format");
-        let code = joints.first().map_or("", |j| j.name.strip_prefix("CH_").unwrap_or(&j.name));
-        let Some(data) = value["costumes"].get(code) else {
-            return Ok(Self::default());
-        };
+        let data = value["costumes"].get(code).with_context(|| format!("no hair and cloth for costume {code}"))?;
         let data: Vec<ChainData> = serde_json::from_value(data.clone())?;
         ensure!(data.len() <= 64, "too many secondary chains");
         let mut chains = Vec::new();
@@ -81,16 +117,28 @@ impl Rig {
                     "invalid secondary link"
                 );
                 ensure!((0..=3).contains(&link.limits[0]) && link.limits[1] >= 0, "invalid secondary axis constraint");
-                links.push(Link { joint, length: link.length, pull: link.pull, drag: link.drag.max(0.0), gravity: link.gravity, limits: link.limits, rest_angles: link.rest_angles });
+                let mut colliders = Vec::new();
+                for c in link.colliders {
+                    ensure!(c.position.iter().chain([&c.radius, &c.from, &c.to]).all(|v| v.is_finite() && v.abs() < 10.0), "invalid secondary collider");
+                    let along = match c.shape.as_str() {
+                        "ball" => Vec3::ZERO,
+                        "x" => Vec3::X,
+                        "y" => Vec3::Y,
+                        "z" => Vec3::Z,
+                        other => anyhow::bail!("unknown secondary collider {other}"),
+                    };
+                    let Some(joint) = joints.iter().position(|j| j.name == c.joint) else { continue };
+                    colliders.push(Collider { joint, from: Vec3::from(c.position) + along * c.from, axis: along * (c.to - c.from), radius: c.radius });
+                }
+                links.push(Link { joint, length: link.length, pull: link.pull, drag: link.drag.max(0.0), gravity: link.gravity, limits: link.limits, rest_angles: link.rest_angles, colliders });
             }
             if !links.is_empty() {
                 chains.push(Chain { root, offset, links });
             }
         }
-        let colliders = spheres.iter().filter_map(|s| joints.iter().position(|j| j.name == s.joint).map(|i| (i, Vec3::from(s.offset), s.radius))).collect();
         let gravity = value["gravity"].as_f64().unwrap_or(0.003) as f32;
         ensure!(gravity.is_finite() && (0.0..0.1).contains(&gravity), "invalid secondary gravity");
-        Ok(Self { chains, gravity, colliders })
+        Ok(Self { chains, gravity })
     }
 }
 #[derive(Clone, Debug, Default)]
@@ -113,22 +161,9 @@ impl State {
         let discontinuity = self.frame.is_some_and(|old| frame != old + 1);
         self.frame = Some(frame);
         self.chains.resize_with(rig.chains.len(), ChainState::default);
-        let spheres: Vec<_> = rig.colliders.iter().filter_map(|(i, p, r)| posed.get(*i).map(|m| (*i, m.transform_point3(*p), *r))).collect();
         for (data, state) in rig.chains.iter().zip(&mut self.chains) {
             let root = posed[data.root] * data.offset;
             let anchor = root.w_axis.truncate();
-            // A short lock can start so far inside its own head sphere
-            // that even a fully extended first link cannot escape. Pushing
-            // it to the full radius every iteration makes it stick sideways.
-            // Let the hair touch its host at the anchor. Other contacts and
-            // every reachable sphere retain their recorded radii.
-            let contact = spheres.iter().enumerate().find_map(|(index, &(bone, centre, radius))| {
-                if bone != data.root {
-                    return None;
-                }
-                let gap = anchor.distance(centre);
-                (gap + data.links.first()?.length < radius).then_some((index, gap))
-            });
             let reset = discontinuity || state.tips.len() != data.links.len() || state.anchor.distance_squared(anchor) > 4.0;
             if reset {
                 state.tips.clear();
@@ -141,6 +176,8 @@ impl State {
                 state.velocity = vec![Vec3::ZERO; data.links.len()];
                 state.worlds = vec![Mat4::IDENTITY; data.links.len()];
             }
+            // The damping below works against the body, not the air: a stance's bounce must not build up into swings.
+            let carried = if reset { Vec3::ZERO } else { anchor - state.anchor };
             state.anchor = anchor;
             let before = state.tips.clone();
             for (i, link) in data.links.iter().enumerate() {
@@ -153,15 +190,16 @@ impl State {
                 for (i, link) in data.links.iter().enumerate() {
                     let p = &mut state.tips[i];
                     *p = parent + (*p - parent).normalize_or(root.x_axis.truncate()) * link.length;
-                    for (index, &(_, centre, radius)) in spheres.iter().enumerate() {
-                        let radius = match contact {
-                            Some((host, gap)) if index == host => gap,
-                            _ => radius,
-                        };
-                        let d = *p - centre;
-                        if d.length_squared() < radius * radius && radius > 0.0 {
-                            *p = centre + d.normalize_or((*p - parent).normalize_or(Vec3::Y)) * radius;
+                    for c in &link.colliders {
+                        let away = (*p - parent).normalize_or(Vec3::Y);
+                        // (ends alone would let a lock hang through the head and across the face)
+                        if c.pierced(posed, *p, parent) {
+                            let middle = (*p + parent) * 0.5;
+                            let mut out = middle;
+                            c.push(posed, &mut out, away);
+                            *p += (out - middle) * 0.5;
                         }
+                        c.push(posed, p, away);
                     }
                     p.y = p.y.max(floor + 0.005);
                     parent = *p;
@@ -184,12 +222,11 @@ impl State {
                 state.tips[i] = parent + direction * link.length;
                 basis.w_axis = parent.extend(1.0);
                 state.worlds[i] = basis;
-                // PBD correction is not physical momentum. Long flexible
-                // chains need numerical damping or zero-drag source links
-                // keep whipping after the head stops. Keep authored stiffness
+                // PBD correction is not physical momentum: without numerical
+                // damping zero-drag source links keep whipping after the
+                // body stops. Keep authored stiffness
                 // and limits; bound velocity relative to each segment's length.
-                let stabilization = if data.links.len() >= 4 { 0.18 } else { 0.0 };
-                state.velocity[i] = ((state.tips[i] - before[i]) / (1.0 + link.drag + stabilization)).clamp_length_max((link.length * 0.35).min(0.15));
+                state.velocity[i] = (carried + (state.tips[i] - before[i] - carried) / (1.0 + link.drag + 0.18)).clamp_length_max((link.length * 0.35).min(0.15));
                 state.velocity[i].y -= rig.gravity + link.gravity;
                 parent = state.tips[i];
             }
@@ -225,15 +262,21 @@ fn axis_rotation(local: Vec3, limits: [i16; 2]) -> Mat4 {
 mod tests {
     use super::*;
     #[test]
-    fn flexible_ponytail_settles_after_head_movement() {
+    fn hair_and_cloth_settle_after_the_body_stops() {
+        for (links, pull) in [(8, 0.018), (2, 0.0)] {
+            settles(links, pull);
+        }
+    }
+    fn settles(links: usize, pull: f32) {
         let rig = Rig {
             chains: vec![Chain {
                 root: 0,
                 offset: Mat4::from_rotation_z(0.6),
-                links: (1..=8).map(|joint| Link { joint, length: 0.085, pull: 0.018 - joint as f32 * 0.002, drag: 0.0, gravity: 0.0, limits: [0, 0], rest_angles: [0, 0] }).collect(),
+                links: (1..=links)
+                    .map(|joint| Link { joint, length: 0.085, pull: (pull - joint as f32 * 0.002).max(0.0), drag: 0.0, gravity: 0.0, limits: [0, 0], rest_angles: [0, 0], colliders: Vec::new() })
+                    .collect(),
             }],
             gravity: f32::from_bits(0x3b443e72),
-            colliders: Vec::new(),
         };
         let mut state = State::default();
         let mut pose = vec![Mat4::IDENTITY; 9];
@@ -244,7 +287,7 @@ mod tests {
             let x = if frame < 120 { (frame as f32 * 0.12).sin() * 0.2 } else { 0.0 };
             pose[0] = Mat4::from_translation(Vec3::new(x, 2.0, 0.0));
             state.step(&rig, &pose, 0.0, frame);
-            let tip = state.chains[0].tips[7];
+            let tip = state.chains[0].tips[links - 1];
             if (30..120).contains(&frame) {
                 moving = moving.max(tip.distance(previous));
             }
@@ -253,9 +296,9 @@ mod tests {
             }
             previous = tip;
         }
-        eprintln!("ponytail moving={moving}, settled={residual}");
-        assert!(moving > 0.002, "hair must retain visible motion");
-        assert!(residual < 0.002, "stationary head must not leave the ponytail whipping: {residual}");
+        eprintln!("{links} links: moving={moving}, settled={residual}");
+        assert!(moving > 0.002, "it must retain visible motion");
+        assert!(residual < 0.002, "a still body must not leave it whipping: {residual}");
     }
 
     #[test]
@@ -279,23 +322,51 @@ mod tests {
     }
 
     #[test]
-    fn a_short_lock_can_fall_beside_its_own_head() {
-        let rig = Rig {
-            chains: vec![Chain {
-                root: 0,
-                offset: Mat4::from_rotation_translation(glam::Quat::from_rotation_z(-std::f32::consts::FRAC_PI_2), Vec3::X * 0.07),
-                links: (1..=2).map(|joint| Link { joint, length: 0.08, pull: 0.003, drag: 0., gravity: 0., limits: [0, 0], rest_angles: [0, 0] }).collect(),
-            }],
-            colliders: vec![(0, Vec3::ZERO, 0.18)],
-            gravity: 0.003,
+    fn a_link_stays_out_of_its_own_shapes() {
+        // (a cord behind the hips: hanging, it would end inside both the waist's cylinder and the ball below it)
+        let shape = |from: Vec3, axis: Vec3, radius: f32| Collider { joint: 0, from, axis, radius };
+        let link = |joint| Link {
+            joint,
+            length: 0.11,
+            pull: 0.,
+            drag: 0.,
+            gravity: 0.,
+            limits: [0, 0],
+            rest_angles: [0, 0],
+            colliders: vec![shape(Vec3::Y * -0.3, Vec3::Y * 1.3, 0.18), shape(Vec3::Y * -0.2, Vec3::ZERO, 0.27)],
         };
+        let offset = Mat4::from_translation(Vec3::new(0.0, -0.12, 0.18)) * Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_2);
+        let rig = Rig { chains: vec![Chain { root: 0, offset, links: vec![link(1), link(2)] }], gravity: 0.003 };
         let mut state = State::default();
-        for frame in 0..90 {
-            state.step(&rig, &[Mat4::from_translation(Vec3::Y * 1.6)], 0., frame);
+        let hips = Vec3::Y * 1.1;
+        for frame in 0..120 {
+            state.step(&rig, &[Mat4::from_translation(hips)], 0., frame);
         }
-        let chain = &state.chains[0];
-        assert!(chain.tips[1].y < chain.anchor.y - 0.15);
-        assert!((chain.tips[1].x - chain.anchor.x).abs() < 0.01);
+        let tip = state.chains[0].tips[1] - hips;
+        assert!(tip.distance(Vec3::Y * -0.2) > 0.265 && tip.y < -0.12, "{tip}");
+    }
+
+    /// Vanessa, whose locks hang from inside the shape of her head, turns round while she enters.
+    #[test]
+    fn long_hair_stays_out_of_the_face() {
+        let Some(root) = std::env::var_os("OK_VF4_ASSETS") else { return };
+        let s = crate::rules::setup(std::path::Path::new(&root), ["BLK", "LAU"], "TRA1").unwrap();
+        let joint = |n: &str| s.fighters[0].joints.iter().position(|j| j.name == n).unwrap();
+        let (head, locks) = (joint("j_kubi"), [10, 13, 16, 19, 22].map(|k| [0, 1, 2].map(|i| joint(&format!("j_ex_{}", k + i)))));
+        let (mut across, mut all) = (0, 0);
+        for seed in 1..=6 {
+            let mut fight = crate::rules::fight::Fight::new(&s);
+            fight.enter(&s, [true, false], seed);
+            while fight.entrance.is_some() {
+                fight.step(&s, [Default::default(); 2]);
+                let pose = s.pose(0, &fight.f[0]);
+                let face = pose[head].inverse();
+                let hit = |p: Vec3| (0.05..0.25).contains(&p.x) && p.y.abs() < 0.08 && (-0.02..0.13).contains(&p.z);
+                across += usize::from(locks.iter().flatten().any(|&k| [0.03, 0.08, 0.13, 0.18].iter().any(|&x| hit(face.transform_point3(pose[k].transform_point3(Vec3::X * x))))));
+                all += 1;
+            }
+        }
+        assert!(all > 1000 && across * 50 < all, "{across} of {all}");
     }
 
     #[test]
@@ -304,10 +375,9 @@ mod tests {
             chains: vec![Chain {
                 root: 0,
                 offset: Mat4::IDENTITY,
-                links: (1..=8).map(|joint| Link { joint, length: 0.1, pull: 0.003, drag: 0.08, gravity: 0.0, limits: [0, 0], rest_angles: [0, 0] }).collect(),
+                links: (1..=8).map(|joint| Link { joint, length: 0.1, pull: 0.003, drag: 0.08, gravity: 0.0, limits: [0, 0], rest_angles: [0, 0], colliders: Vec::new() }).collect(),
             }],
             gravity: 0.003,
-            colliders: Vec::new(),
         };
         let mut state = State::default();
         let mut pose = vec![Mat4::IDENTITY; 9];

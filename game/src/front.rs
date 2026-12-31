@@ -256,8 +256,8 @@ pub struct Scene {
     /// the way the fighters' shadows fall on this stage (its record's +0x3c, `set_shadow_vec` 0x2b4200)
     shadow_vec: Vec3,
     shadow_strength: f32,
-    /// `--cpu`: P2 the CPU (crate::rules::cpu)
-    cpu: Option<vf4::cpu::Cpu>,
+    /// `--cpu`: P2 the CPU (crate::rules::cpu); `--ai 1,2`: those players
+    cpu: [Option<vf4::cpu::Cpu>; 2],
     pub training: Option<vf4::training::Training>,
     pub command: Option<vf4::command::Training>,
     command_front: Option<crate::menu::Front>,
@@ -361,7 +361,22 @@ fn image_texture(r: &Renderer, p: &ok_pak_assets::vf4::Part, t: &ok_pak_assets::
         }
         rgba
     };
-    r.texture_addressed(t.width, t.height, &opaque(t), [p.tiled, p.tiled_v])
+    // (always filtered, as the PS2's: sharp texels of brick and marble sparkle as the camera moves)
+    match [p.tiled, p.tiled_v] {
+        [true, true] => r.texture_filtered(t.width, t.height, &opaque(t)),
+        axes => r.texture_addressed(t.width, t.height, &opaque(t), axes),
+    }
+}
+
+/// A part's lighting for kumite_render: 5, or 6 for chrome plus a tenth of its highlight over the tint already in its
+/// texture (Dural's body: 1 over 0.5), at most 4. An older engine takes any of these for plain 6.
+fn lighting(p: &ok_pak_assets::vf4::Part) -> f32 {
+    if p.mapping_flags & 0x0c == 0 {
+        return 5.0;
+    }
+    // shortcut: one grey strength, a coloured highlight needs its own vertex colour
+    let (shine, tint) = (p.specular.iter().sum::<f32>(), p.color[..3].iter().sum::<f32>());
+    6.0 + (shine / tint.max(0.1)).min(4.0) / 10.0
 }
 
 pub fn body(r: &Renderer, model: &Model, rig: &[vf4::data::Joint], shadow: bool) -> Body {
@@ -395,7 +410,7 @@ pub fn body(r: &Renderer, model: &Model, rig: &[vf4::data::Joint], shadow: bool)
                     normal: v.normal,
                     // set_rob_alpha_mode (0x2bbe90), TEST 0x5140B:
                     // alpha >= 64/128 writes depth; lower alpha blends only.
-                    look: [if p.display_flags & 0x4000 != 0 { -1.0 } else { 0.0 }, if p.mapping_flags & 0x0c != 0 { 6.0 } else { 5.0 }, p.ambient, 128.0 / 255.0],
+                    look: [if p.display_flags & 0x4000 != 0 { -1.0 } else { 0.0 }, lighting(p), p.ambient, 128.0 / 255.0],
                 })
                 .collect();
             // (the blended parts drawn after the others)
@@ -629,8 +644,12 @@ impl Arena {
                     .iter()
                     .zip(&p.colors)
                     .map(|(v, c)| StaticVertex {
-                        // (the harbour's water shows a second sky exactly where the stage's own is: behind it)
-                        pos: if stage_code == "HBR" && p.display == Some(2) { v.pos.map(|x| if x.abs() > 100.0 { x * 1.01 } else { x }) } else { v.pos },
+                        // (what the water shows lies exactly on the harbour's own sky and the cave's own rock: behind them)
+                        pos: match stage_code {
+                            "HBR" if p.display == Some(2) => v.pos.map(|x| if x.abs() > 100.0 { x * 1.01 } else { x }),
+                            "CAV" | "CAV_OLD" if p.display == Some(2) => [v.pos[0] * 1.004, v.pos[1] - 0.03, v.pos[2] * 1.004],
+                            _ => v.pos,
+                        },
                         uv: v.uv,
                         color: lit_stage_color(*c, Vec3::from(v.normal), p, scenery_light.as_ref()),
                         cell: [0.0; 4],
@@ -1020,6 +1039,44 @@ impl Loader {
     }
 }
 
+/// What of a fighter marks snow and dust, the right and left foot and the hips, and where its breath comes from.
+fn ground_points(setup: &Setup, i: usize, f: &vf4::fight::Fighter) -> ([Option<Vec3>; 3], Option<Vec3>) {
+    let pose = setup.pose(i, f);
+    let joint = |name: &str| setup.fighters[i].joints.iter().position(|j| j.name == name).and_then(|j| pose.get(j));
+    (["k_asi_r", "k_asi_l", "k_kosi"].map(|name| joint(name).map(|m| m.w_axis.truncate())), joint("j_kubi").map(|head| head.transform_point3(MOUTH)))
+}
+
+/// The camera of the flight over the arena or of the fighter entering.
+fn entrance_shot(setup: &Setup, fight: &Fight) -> Option<vf4::camera::Shot> {
+    let entrance = fight.entrance.as_ref()?;
+    if let Some((n, t)) = entrance.flight() {
+        return setup.cameras.flight(n, t);
+    }
+    let (i, pick) = entrance.entering()?;
+    let f = &fight.f[i];
+    setup.cameras.intro(setup.fighters[i].char_id, pick, (f.mot.f - 1.0).max(0.0), setup.model_transform(i, f), f.mot.mirror, &setup.stage)
+}
+
+/// game_appose_disp's Console_Mask bars and the white between them, on its 480 lines.
+fn draw_entrance(p: &Painter, e: &vf4::fight::Entrance) {
+    let picture = art::fit(p.screen);
+    let bar = |from: f32, to: f32, colour: Color32| {
+        let y = |line: f32| picture.top() + picture.height() * line / 480.0;
+        p.rect_filled(Rect::from_min_max(pos2(p.screen.left(), y(from)), pos2(p.screen.right(), y(to))), 0.0, colour);
+    };
+    let (black, white) = e.cover();
+    bar(60.0, 388.0, Color32::from_rgba_unmultiplied(240, 240, 240, (white * 255.0) as u8));
+    bar(0.0, 60.0, Color32::BLACK);
+    bar(388.0, 480.0, Color32::BLACK);
+    p.rect_filled(p.screen, 0.0, Color32::from_black_alpha((black * 255.0) as u8));
+}
+
+/// The winner's own camera while fighter `i` of `setup` poses.
+fn winner_shot(setup: &Setup, i: usize, f: &vf4::fight::Fighter) -> Option<vf4::camera::Shot> {
+    let motion = setup.info(i, &f.mot.name).filter(|_| f.state == vf4::fight::State::Win)?;
+    setup.cameras.winner(setup.fighters[i].char_id, motion.id, (f.mot.f - 1.0).max(0.0), setup.model_transform(i, f), f.mot.mirror, &setup.stage)
+}
+
 impl Scene {
     /// The fight of a loader whose parts are all there.
     fn new(root: &Path, loader: &mut Loader) -> Result<Self> {
@@ -1043,18 +1100,21 @@ impl Scene {
                 fight.f[i].pos.z = v[i * 2 + 1];
             }
         }
-        let cpu = if !command_mode && (training || args.iter().any(|a| a == "--cpu")) {
+        let ai = arg(args, "--ai").unwrap_or_default();
+        let mut cpu = [None, None];
+        for (i, seat) in ["1", "2"].into_iter().enumerate() {
+            if command_mode || !(ai.split(',').any(|s| s == seat) || i == 1 && (training || args.iter().any(|a| a == "--cpu"))) {
+                continue;
+            }
             let ai: serde_json::Value = serde_json::from_slice(&kumite_fs::read(&root.join("gameplay/cpu_ai.json")).context("reading gameplay/cpu_ai.json")?).context("cpu_ai.json: not JSON")?;
-            let mut cpu = vf4::cpu::Cpu::new(&ai, setup.fighters[1].char_id, 1).context("no CPU table for P2 in cpu_ai.json")?;
+            let mut mind = vf4::cpu::Cpu::new(&ai, setup.fighters[i].char_id, i as u32).with_context(|| format!("no CPU table for P{seat} in cpu_ai.json"))?;
             if let Some(rank) = arg(args, "--cpu-rank") {
                 let chapter = arg(args, "--cpu-chapter").map(|v| v.parse::<i32>()).transpose()?.unwrap_or(0);
                 let level = arg(args, "--cpu-level").map(|v| v.parse()).transpose()?.unwrap_or(2);
-                cpu.set_rank(rank.parse()?, chapter, level)?;
+                mind.set_rank(rank.parse()?, chapter, level)?;
             }
-            Some(cpu)
-        } else {
-            None
-        };
+            cpu[i] = Some(mind);
+        }
         let mut music = music(root, stage_code, setup.fighters[0].char_id);
         let hud = crate::hud::Hud::load(root, &[0, 1].map(|i| setup.fighters[i].char_id), training).map(|mut h| {
             h.wide = arg(args, "--hud").as_deref() != Some("original");
@@ -1188,11 +1248,12 @@ impl Scene {
         let recorded = self.training.as_mut().and_then(|t| t.recorder.pads(&self.setup, &self.fight, pads[0]));
         if let Some(recorded) = recorded {
             pads = recorded;
-        } else if let Some(cpu) = self.cpu.as_mut().filter(|_| self.fight.entrance.is_none() && self.training.as_ref().is_none_or(|t| t.state == 3)) {
-            pads[1] = Buttons::of_cpu(cpu.pad(&self.fight.seen(&self.setup, 1)), self.fight.toward_right(1));
-        } else if self.cpu.is_some() && self.fight.entrance.is_some() {
-            // (against the computer only the player chooses an entrance)
-            pads[1] = Buttons::default();
+        } else if self.cpu.iter().any(Option::is_some) && self.training.as_ref().is_none_or(|t| t.state == 3) {
+            for (i, cpu) in self.cpu.iter_mut().enumerate() {
+                let Some(cpu) = cpu else { continue };
+                // (against the computer only the player chooses an entrance)
+                pads[i] = if self.fight.entrance.is_some() { Buttons::default() } else { Buttons::of_cpu(cpu.pad(&self.fight.seen(&self.setup, i)), self.fight.toward_right(i)) };
+            }
         } else if let Some(training) = &mut self.training {
             // An explicit second-player script/pad still drives the dummy.
             if pads[1] == Buttons::default() {
@@ -1213,9 +1274,7 @@ impl Scene {
             self.bodies[i].step_cloth(&self.setup, &self.fight, i, None);
             let f = &self.fight.f[i];
             if (self.snow.is_some() || self.scenery.is_some()) && !f.air {
-                let pose = self.setup.pose(i, f);
-                let joint = |name: &str| self.setup.fighters[i].joints.iter().position(|j| j.name == name).and_then(|j| pose.get(j));
-                let points = ["k_asi_r", "k_asi_l", "k_kosi"].map(|name| joint(name).map(|m| m.w_axis.truncate()));
+                let (points, mouth) = ground_points(&self.setup, i, f);
                 if let Some(snow) = &mut self.snow {
                     points.iter().enumerate().filter_map(|(probe, p)| Some((probe, (*p)?))).for_each(|(probe, p)| snow.contact(i, probe, p));
                 }
@@ -1224,8 +1283,8 @@ impl Scene {
                 {
                     scenery.touch(i, [right, left, hips]);
                 }
-                if let (Some(scenery), Some(head)) = (&mut self.scenery, joint("j_kubi")) {
-                    scenery.breathe(i, head.transform_point3(MOUTH), f.hp as f32 / vf4::fight::MAX_HP as f32);
+                if let (Some(scenery), Some(mouth)) = (&mut self.scenery, mouth) {
+                    scenery.breathe(i, mouth, f.hp as f32 / vf4::fight::MAX_HP as f32);
                 }
             }
         }
@@ -1314,23 +1373,14 @@ impl Scene {
         }
         if let Some(c) = &mut self.vf4cam {
             let mut shot = self.motion_camera.step(&self.setup, &self.fight, c).unwrap_or((c.eye, c.target, 0.0, c.fov));
-            if let Some(w) = self.fight.winner.filter(|&w| self.fight.f[w].state == vf4::fight::State::Win) {
-                let f = &self.fight.f[w];
-                if let Some((eye, target, roll, fov)) = self
-                    .setup
-                    .info(w, &f.mot.name)
-                    .and_then(|m| self.setup.cameras.winner(self.setup.fighters[w].char_id, m.id, (f.mot.f - 1.0).max(0.0), self.setup.model_transform(w, f), f.mot.mirror, &self.setup.stage))
-                {
-                    shot = (eye, target, roll, fov);
-                }
+            let winner = self.fight.winner.and_then(|w| Some((self.fight.f[w].pos, winner_shot(&self.setup, w, &self.fight.f[w])?)));
+            // (over a pagoda's yard it starts inside the roof)
+            self.camera.cutaway = winner.map(|(at, _)| ([at; 2], 0.35));
+            self.camera.cutaway_all = winner.is_some();
+            if let Some((_, view)) = winner {
+                shot = view;
             }
-            let cameras = &self.setup.cameras;
-            let entrance = self.fight.entrance.as_ref();
-            if let Some(view) = entrance.and_then(|e| e.flight()).and_then(|(n, t)| cameras.flight(n, t)).or_else(|| {
-                let (i, pick) = entrance?.entering()?;
-                let f = &self.fight.f[i];
-                cameras.intro(self.setup.fighters[i].char_id, pick, (f.mot.f - 1.0).max(0.0), self.setup.model_transform(i, f), f.mot.mirror, &self.setup.stage)
-            }) {
+            if let Some(view) = entrance_shot(&self.setup, &self.fight) {
                 shot = view;
             }
             film(&mut self.camera, shot);
@@ -1498,17 +1548,7 @@ impl Scene {
     /// The HUD over the picture, unless something covers it (`show`).
     pub fn overlay(&mut self, p: &Painter, show: bool) {
         if let Some(e) = &self.fight.entrance {
-            // game_appose_disp's Console_Mask bars and the white between them, on its 480 lines
-            let picture = art::fit(p.screen);
-            let bar = |from: f32, to: f32, colour: Color32| {
-                let y = |line: f32| picture.top() + picture.height() * line / 480.0;
-                p.rect_filled(Rect::from_min_max(pos2(p.screen.left(), y(from)), pos2(p.screen.right(), y(to))), 0.0, colour);
-            };
-            let (black, white) = e.cover();
-            bar(60.0, 388.0, Color32::from_rgba_unmultiplied(240, 240, 240, (white * 255.0) as u8));
-            bar(0.0, 60.0, Color32::BLACK);
-            bar(388.0, 480.0, Color32::BLACK);
-            p.rect_filled(p.screen, 0.0, Color32::from_black_alpha((black * 255.0) as u8));
+            draw_entrance(p, e);
             return;
         }
         let celebrating = self.posing().is_some();
@@ -1754,7 +1794,7 @@ mod tests {
     }
 
     #[test]
-    fn stage_light_leaves_painted_scenery_alone() {
+    fn stage_light_leaves_painted_scenery_alone_and_chrome_shines() {
         use glam::Vec3;
         let part = |has_colors| ok_pak_assets::vf4::Part {
             material: None,
@@ -1780,6 +1820,9 @@ mod tests {
         assert_eq!(super::lit_stage_color([0.5; 4], Vec3::Y, &part(true), Some(&light)), [0.5; 4]);
         let lit = super::lit_stage_color([1.0; 4], Vec3::Y, &part(false), Some(&light));
         assert!((Vec3::from_slice(&lit[..3]) - Vec3::new(1.4, 1.42, 1.42)).length() < 1e-6 && lit[3] == 1.0);
+        // (chrome: Dural's body, and a tint of nothing held within the renderer's 5.5 to 6.5)
+        let chrome = |color| ok_pak_assets::vf4::Part { mapping_flags: 4, specular: [1.0; 3], color, ..part(false) };
+        assert_eq!([super::lighting(&part(false)), super::lighting(&chrome([0.5; 4])), super::lighting(&chrome([0.0; 4]))], [5.0, 6.2, 6.4]);
     }
 
     #[test]

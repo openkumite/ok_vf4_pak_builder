@@ -75,7 +75,9 @@ fn all_converted_costume_chains_stay_finite_and_attached() {
                     inv_bind: std::array::from_fn(|i| j["inv_bind"][i].as_f64().unwrap() as f32),
                 })
                 .collect();
-            let rig = Rig::load(root, &joints, &[]).unwrap();
+            let code = costume["code"].as_str().unwrap();
+            let rig = Rig::load(root, code, &joints).unwrap();
+            assert!(!rig.chains.is_empty(), "{code}: stiff hair and cloth");
             let rest: Vec<_> = joints.iter().map(|j| Mat4::from_cols_array(&j.inv_bind).inverse()).collect();
             let mut state = State::default();
             for frame in 0..180 {

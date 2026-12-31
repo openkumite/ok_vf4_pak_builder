@@ -261,7 +261,7 @@ impl Play {
                 party.net = Some(if self.four.is_some() { Online::Four(room.session()?) } else { Online::Two(room.session()?) });
             }
         }
-        let entering = self.scene.as_ref().is_some_and(|s| s.fight.entrance.is_some());
+        let entering = self.scene.as_ref().is_some_and(|s| s.fight.entrance.is_some()) || self.four.as_ref().is_some_and(|f| f.melee.intro.is_some());
         let mut start = false;
         for &(_, key) in &input.keys {
             if party.finished() {
@@ -314,6 +314,9 @@ impl Play {
         let Some(online) = &mut party.net else {
             // (at this computer a pause stops the match)
             if let Some(four) = self.four.as_mut().filter(|_| !choosing) {
+                if start {
+                    four.melee.skip();
+                }
                 four.step(std::array::from_fn(|i| table.seats[i].owner.and_then(|o| pads.get(o as usize - 1)).map_or_else(Buttons::default, |&p| buttons(p))));
                 four.sounds.iter().for_each(play_sound);
                 party.over += u32::from(four.melee.phase == Phase::Over);
@@ -331,8 +334,11 @@ impl Play {
                     (None, net.0.gone, &net.0.status)
                 } else {
                     four.advance(|party, melee| {
-                        net.run(melee, asked, Melee::hash, &mut |melee, pads, _| {
+                        net.run(melee, asked, Melee::hash, &mut |melee, pads, start| {
                             if melee.phase != Phase::Over {
+                                if start {
+                                    melee.skip();
+                                }
                                 let mut all = [Buttons::default(); SEATS];
                                 humans.iter().zip(pads).for_each(|(&seat, &pad)| all[seat] = pad);
                                 melee.step(party, all);

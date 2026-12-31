@@ -506,15 +506,17 @@ impl Play {
     fn launch(&mut self) -> Result<()> {
         let Some(s) = &self.menu.selection else { return Ok(()) };
         let [player, opponent] = s.slots.map(|slot| ROSTER[slot]);
+        let last = arg(&self.fight_args, "--stage");
+        let stage = vf4::menu::random_arena(kumite_sdk::random(), last.as_deref());
         match s.action {
             action @ 0..=4 => return self.start_arcade(player, action),
             6 => {
                 self.vs_profiles = std::array::from_fn(|side| self.menu.profiles.selected(side, s.slots[side]));
-                self.start_fight(["--player", player, "--opponent", opponent, "--stage", "ARE", "--vs"].map(String::from).into());
+                self.start_fight(["--player", player, "--opponent", opponent, "--stage", stage, "--vs"].map(String::from).into());
             }
             7 => self.start_fight(["--player", player, "--command-training"].map(String::from).into()),
             action => {
-                let (stage, mode) = if action == 8 { ("TRA1", "--training") } else { ("ARE", "--vs") };
+                let (stage, mode) = if action == 8 { ("TRA1", "--training") } else { (stage, "--vs") };
                 self.start_fight(["--player", player, "--opponent", opponent, "--stage", stage, mode].map(String::from).into());
             }
         }

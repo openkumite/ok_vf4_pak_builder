@@ -102,7 +102,9 @@ pub fn stage_draws(code: &str, group: u32) -> bool {
         "CAS" => &[0, 1, 2, 3],
         "SUI" => &[3, 4, 5],
         "YAM" => &[0, 1, 3, 4],
-        "UMI" | "HBR" | "CAV" => &[0, 1],
+        "UMI" => &[0, 1],
+        // (group 2 is what their water shows: the harbour upside down, the cave's depths. It has its own pass there)
+        "HBR" | "CAV" => &[0, 1, 2],
         // shortcut: WAV's ring floor (group 3) is drawn into a texture by draw_render_tex 0x290f60 and shown from
         // there (a reflection pass kumite_render lacks); drawn as it is until that is ported
         "WAV" => &[0, 3, 4, 5],
@@ -126,6 +128,8 @@ mod tests {
     /// training rings (1, 3, 4); a stage without a rule draws all.
     #[test]
     fn a_stage_draws_its_own_groups() {
+        // (their water is group 2)
+        assert!(super::stage_draws("HBR", 2) && super::stage_draws("CAV", 2) && !super::stage_draws("UMI", 2));
         assert_eq!((0..7).filter(|&g| super::stage_draws("TRA1", g)).collect::<Vec<_>>(), [0, 2, 5, 6]);
         assert!(super::stage_draws("VIP", 9));
     }

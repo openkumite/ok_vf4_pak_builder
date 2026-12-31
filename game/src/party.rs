@@ -2,7 +2,7 @@
 //! online. The table holds who sits where with which fighter; its host alone changes it, and online sends it whole to
 //! the others after each change (`net.rs`).
 use crate::rules::fight::melee::{Rule, SEATS};
-use crate::rules::menu::{select_move, ROSTER};
+use crate::rules::menu::{select_move, ARENAS, ROSTER};
 use kumite_sdk::Key;
 use serde::{Deserialize, Serialize};
 
@@ -150,7 +150,9 @@ impl Table {
             let rule = if self.mode == Mode::Teams { "teams" } else { "free" };
             vec!["--four".into(), rule.into(), "--fighters".into(), codes.join(","), "--humans".into(), humans.join(","), "--cpu-level".into(), self.level.to_string()]
         };
-        args.extend(["--stage".into(), "ARE".into(), "--seed".into(), self.playing.unwrap_or(1).to_string()]);
+        // (the seed, so that every computer of the room takes the same arena)
+        let seed = self.playing.unwrap_or(1);
+        args.extend(["--stage".into(), ARENAS[seed as usize % ARENAS.len()].into(), "--seed".into(), seed.to_string()]);
         args
     }
 
@@ -386,6 +388,7 @@ mod tests {
         t.playing = Some(5);
         assert!(t.valid() && !t.sit(33, "EVE") && !t.key(11, Key::Button(0)));
         let args = t.args();
+        assert!(args.windows(2).any(|a| a == ["--stage", "DJO"]) && args.windows(2).any(|a| a == ["--seed", "5"]));
         assert!(args.windows(2).any(|a| a == ["--humans", "0,2"]) && args.windows(2).any(|a| a == ["--four", "teams"]));
         assert_eq!(t.result(Some(1)), format!("BOB + {} WIN", crate::menu::NAMES[t.seats[3].slot]));
         t.again();

@@ -434,11 +434,15 @@ mod tests {
     use std::path::Path;
 
     fn party() -> Option<Party> {
+        party_at("ARE")
+    }
+
+    fn party_at(stage: &str) -> Option<Party> {
         let root = std::env::var_os("OK_VF4_ASSETS")?;
         let root = Path::new(&root);
         let (m, common) = (vf4::manifest(root).unwrap(), Common::load(root).unwrap());
         let fighters = ["AKI", "SAR", "LAU", "WOL"].map(|f| Data::load(root, &m, &common, f, 0).unwrap());
-        Some(vf4::party_of(root, &m, common, fighters, "ARE").unwrap())
+        Some(vf4::party_of(root, &m, common, fighters, stage).unwrap())
     }
 
     fn begun(s: &Party, rule: Rule) -> Melee {
@@ -543,5 +547,28 @@ mod tests {
             };
             assert!(play() == play(), "the same match twice");
         }
+    }
+
+    /// So it does in every arena a match can be in, where one may also fall from the ring.
+    #[test]
+    fn a_match_of_four_ends_in_every_arena() {
+        let Some(root) = std::env::var_os("OK_VF4_ASSETS") else { return };
+        let ai: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(&root).join("gameplay/cpu_ai.json")).unwrap()).unwrap();
+        let play = |(k, stage): (usize, &str)| {
+            let s = party_at(stage).unwrap();
+            let mut m = Melee::new(&s, if k % 2 == 0 { Rule::Free } else { Rule::Teams }, std::array::from_fn(|i| Cpu::new(&ai, s.data(i).char_id, i as u32 + 1)), 7);
+            let mut fell = [false; 4];
+            while m.phase != Phase::Over && m.frame < 40_000 {
+                m.step(&s, [Buttons::default(); 4]);
+                for i in 0..4 {
+                    fell[i] |= m.f[i].out;
+                    assert!(m.f[i].pos.is_finite() && m.f[i].pos.length() < 40.0, "{stage}: {i} at {}", m.f[i].pos);
+                }
+            }
+            println!("{stage}: {} frames, wins {:?}, fell {fell:?}", m.frame, m.wins);
+            assert_eq!(m.phase, Phase::Over, "{stage}");
+        };
+        let play = &play;
+        std::thread::scope(|scope| vf4::menu::ARENAS.into_iter().enumerate().for_each(|one| drop(scope.spawn(move || play(one)))));
     }
 }

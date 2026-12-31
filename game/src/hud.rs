@@ -5,7 +5,7 @@
 use crate::art;
 use crate::rules as vf4;
 use crate::rules::fight::melee::{Melee, Rule};
-use crate::rules::fight::{Fight, Phase, MAX_HP};
+use crate::rules::fight::{Fight, Fighter, Phase, State, MAX_HP};
 use kumite_sdk::ui::{pos2, vec2, Color32, Painter, Rect, Texture};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -16,8 +16,6 @@ use std::path::{Path, PathBuf};
 struct Trail {
     /// +0: frames since the last hit, to 30 (the white's fade)
     since: i32,
-    /// +4: frames the red has been draining
-    drain: i32,
     /// +8: the health last seen
     last: f32,
     /// +0xc: the last hit's damage (white)
@@ -30,7 +28,7 @@ impl Trail {
     /// One frame: the side's health and its combo count (F+0x242).
     fn step(&mut self, hp: f32, combo: i32) {
         if hp < self.last {
-            (self.since, self.drain, self.hit, self.last) = (0, 0, self.last - hp, hp);
+            (self.since, self.hit, self.last) = (0, self.last - hp, hp);
             // (F+0x242 < 2: a new combo)
             if combo < 2 {
                 self.combo = 0.0;
@@ -41,11 +39,10 @@ impl Trail {
             *self = Trail { last: hp, ..Default::default() };
         }
         self.since = (self.since + 1).min(30);
-        // the red drains by drain / 100 a frame once the combo is over (F+0x242 0)
-        if self.combo > 0.0 && combo == 0 {
-            self.combo = (self.combo - (self.drain / 100) as f32).max(0.0);
+        // (a film of the original: the red goes, about 2 a frame, once the victim is free again; 10 frames after a K.O.)
+        if combo == 0 || (hp <= 0.0 && self.since > 10) {
+            self.combo = (self.combo - 2.0).max(0.0);
             self.hit = self.hit.min(self.combo);
-            self.drain += 1;
         }
     }
 }
@@ -73,15 +70,20 @@ pub struct Board {
     pub teams: bool,
 }
 
+/// The combo a fighter is in; one who lies on the ground is not out of it yet.
+fn caught(f: &Fighter) -> i32 {
+    f.combo.max((f.state == State::Down).into())
+}
+
 impl From<&Fight> for Board {
     fn from(f: &Fight) -> Self {
-        Self { fighters: f.f.iter().map(|f| (f.hp, f.combo, f.wins, f.drinks)).collect(), time: f.time, phase: f.phase, pt: f.pt, round: f.round, judge: f.judge(), teams: false }
+        Self { fighters: f.f.iter().map(|f| (f.hp, caught(f), f.wins, f.drinks)).collect(), time: f.time, phase: f.phase, pt: f.pt, round: f.round, judge: f.judge(), teams: false }
     }
 }
 
 impl From<&Melee> for Board {
     fn from(m: &Melee) -> Self {
-        Self { fighters: m.f.iter().map(|f| (f.hp, f.combo, f.wins, f.drinks)).collect(), time: m.time, phase: m.phase, pt: m.pt, round: m.round, judge: m.verdict, teams: m.rule == Rule::Teams }
+        Self { fighters: m.f.iter().map(|f| (f.hp, caught(f), f.wins, f.drinks)).collect(), time: m.time, phase: m.phase, pt: m.pt, round: m.round, judge: m.verdict, teams: m.rule == Rule::Teams }
     }
 }
 
@@ -214,7 +216,8 @@ impl Hud {
             let Some(t) = hud.texture(file) else { return };
             let [w, h] = t.size().map(|s| s.max(1) as f32);
             let moved = |x: f32| match (xy[2] - xy[0]).abs() {
-                _ if file.contains("gam_con_bar") || file.contains("gam_con_black") => stretch(wide.get(), x, 234.0, 32.0),
+                // (the bars' columns; the dark win marks are on the same sheet)
+                _ if uv[2] - uv[0] == 1.0 => stretch(wide.get(), x, 234.0, 32.0),
                 // (the rails)
                 w if w > 150.0 && !training => stretch(wide.get(), x, 224.0, 56.0),
                 _ => side(wide.get(), (xy[0] + xy[2]) / 2.0, if training { 22.0 } else { 90.0 }),
@@ -257,16 +260,18 @@ impl Hud {
             let (top, bottom) = (38.0 + dy, 51.0 + dy);
             put(self, black, [0.0, 0.0, 1.0, 13.0], if i == 0 { [22.0, top - 2.0, 224.0, bottom] } else { [291.0, top - 2.0, 493.0, bottom] }, 1.0);
             let fade = 1.0 - 0.7 * t.since as f32 / 30.0;
+            // (each strip is a little wider than its value)
+            let [alive, red, white] = [hp as f32, combo, hit].map(|v| if v > 0.0 { 1.0 } else { 0.0 });
             if i == 0 {
                 let left = 222.0 - life;
-                put(self, bar, [8.0, 0.0, 9.0, 13.0], [left - combo, top, left + 1.0, bottom], 1.0);
-                put(self, bar, [16.0, 0.0, 17.0, 13.0], [left - hit, top, left + 1.0, bottom], fade);
-                put(self, bar, [0.0, 0.0, 1.0, 13.0], [left, top, left + life + 2.0, bottom], 1.0);
+                put(self, bar, [8.0, 0.0, 9.0, 13.0], [left - combo, top, left + 1.0, bottom], red);
+                put(self, bar, [16.0, 0.0, 17.0, 13.0], [left - hit, top, left + 1.0, bottom], fade * white);
+                put(self, bar, [0.0, 0.0, 1.0, 13.0], [left, top, left + life + 2.0, bottom], alive);
             } else {
                 let right = 292.0 + life;
-                put(self, bar, [8.0, 0.0, 9.0, 13.0], [right - 1.0, top, right + combo, bottom], 1.0);
-                put(self, bar, [16.0, 0.0, 17.0, 13.0], [right - 1.0, top, right + hit, bottom], fade);
-                put(self, bar, [0.0, 0.0, 1.0, 13.0], [290.0, top, right, bottom], 1.0);
+                put(self, bar, [8.0, 0.0, 9.0, 13.0], [right - 1.0, top, right + combo, bottom], red);
+                put(self, bar, [16.0, 0.0, 17.0, 13.0], [right - 1.0, top, right + hit, bottom], fade * white);
+                put(self, bar, [0.0, 0.0, 1.0, 13.0], [290.0, top, right, bottom], alive);
             }
         }
         // inGameInitPrioGauge 0x256c40: the console (layout 1 frame 0), its middle pieces stretched 21 times from 32 and
@@ -524,21 +529,23 @@ mod tests {
         assert_eq!([207.0, 307.0, 16.0, 448.0].map(|x| super::side(100.0, x, 90.0)), [0.0, 0.0, -100.0, 100.0]);
     }
 
-    /// DrawEnergy's trail: a hit leaves its damage white and red; the red waits 100 frames after the combo, then
-    /// drains a little faster each 100 frames.
+    /// A hit leaves its damage white and red until the combo is over; a K.O. empties the bar at once.
     #[test]
     fn a_hits_trail_drains_after_the_combo() {
         let mut t = super::Trail { last: 201.0, ..Default::default() };
         t.step(181.0, 1);
         t.step(171.0, 2);
         assert_eq!((t.hit, t.combo), (10.0, 30.0));
-        // (the combo over: 100 frames at 0, then 1 a frame)
-        for _ in 0..100 {
-            t.step(171.0, 0);
-        }
+        t.step(171.0, 2);
         assert_eq!(t.combo, 30.0);
+        // (the combo over)
         t.step(171.0, 0);
-        assert_eq!((t.combo, t.hit), (29.0, 10.0));
+        assert_eq!((t.combo, t.hit), (28.0, 10.0));
+        t.step(0.0, 1);
+        for _ in 0..100 {
+            t.step(0.0, 1);
+        }
+        assert_eq!((t.combo, t.hit), (0.0, 0.0));
         // (a new round's full health clears it)
         t.step(201.0, 0);
         assert_eq!((t.combo, t.hit), (0.0, 0.0));

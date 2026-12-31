@@ -125,6 +125,11 @@ impl Four {
         let back = m.shown().map(short).fold(0.0, f32::max);
         self.back = if snap { back } else { self.back + (back - self.back) * if back > self.back { 0.1 } else { 0.03 } };
         film(&mut self.camera, (c.eye - ahead * self.back, c.target, 0.0, c.fov));
+        // So far back it stands behind fences and in the houses round a ring: what is nearer than the fighters is cut.
+        let mut near: Vec<Vec3> = m.shown().map(|i| m.f[i].pos.with_y(self.arena.surface)).collect();
+        near.sort_by(|a, b| a.dot(ahead).total_cmp(&b.dot(ahead)));
+        self.camera.cutaway = near.first().map(|&first| ([first, near.get(1).copied().unwrap_or(first)], 0.35));
+        self.camera.cutaway_all = true;
         let corner = |pick: fn(Vec3, Vec3) -> Vec3| m.f.iter().map(|f| f.pos).reduce(pick).unwrap_or_default().with_y(floor);
         let around = Some([corner(Vec3::min), corner(Vec3::max)]);
         self.camera.shadow = Some(crate::gpu::Shadow { toward: -self.arena.shadow_vec.normalize_or(Vec3::NEG_Y), floor, colour: Vec3::ZERO, alpha: Some(self.arena.shadow_strength), around });

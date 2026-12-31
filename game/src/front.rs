@@ -62,7 +62,84 @@ struct FencePiece {
     states: u8,
 }
 
+/// A stage effect's part where the stage puts it.
+fn placed_vertices(part: &ok_pak_assets::vf4::Part, at: Mat4, light: Option<&crate::gpu::StageLight>, fence: bool) -> Vec<StaticVertex> {
+    let flags = if fence { 32 } else { 0 } | if part.display_flags & 0x200_0000 == 0 { 16 } else { 0 };
+    let vertex = |(v, c): (&ok_pak_assets::SkinVertex, &[f32; 4])| StaticVertex {
+        pos: at.transform_point3(Vec3::from(v.pos)).to_array(),
+        uv: v.uv,
+        color: lit_stage_color(*c, at.transform_vector3(Vec3::from(v.normal)), part, light),
+        cell: [0.0; 4],
+        normal: [0.0, 0.0, 0.0, flags as f32],
+    };
+    part.vertices.iter().zip(&part.colors).map(vertex).collect()
+}
+
+/// Where the arena cage's twenty panels stand (EVOEF2_ARE's `XFENCE00`..): five a side, one side after the other.
+/// By their own ends: only so do the four sides meet at the corners.
+fn cage_panel(group: u32) -> Vec3 {
+    let (side, k) = ((group + 3) / 5 % 4, (group + 3) % 5);
+    let along = 2.0 * k as f32 - 4.0;
+    let [x, z] = [[along, 5.0], [5.0, -along], [-along, -5.0], [-5.0, along]][side as usize];
+    Vec3::new(x, 2.2, z)
+}
+
+/// The painted slabs over the mountain's ring: EVOEF_YAM's `TILE01_01`.. (group 85 on) by column from -x and by row
+/// from -z, and their quarter turns (the game's own table, 0x5512b0).
+#[rustfmt::skip]
+const SLABS: [[(u32, u8); 10]; 10] = [
+    [(0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
+    [(0, 0), (5, 3), (8, 3), (11, 3), (0, 0), (0, 0), (7, 0), (6, 0), (5, 0), (0, 0)],
+    [(0, 0), (6, 3), (9, 3), (12, 3), (0, 0), (0, 0), (10, 0), (9, 0), (8, 0), (0, 0)],
+    [(0, 0), (7, 3), (10, 3), (13, 3), (0, 0), (0, 0), (13, 0), (12, 0), (11, 0), (0, 0)],
+    [(0, 0), (0, 0), (0, 0), (0, 0), (1, 0), (2, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
+    [(0, 0), (0, 0), (0, 0), (0, 0), (3, 0), (4, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
+    [(0, 0), (11, 2), (12, 2), (13, 2), (0, 0), (0, 0), (13, 1), (10, 1), (7, 1), (0, 0)],
+    [(0, 0), (8, 2), (9, 2), (10, 2), (0, 0), (0, 0), (12, 1), (9, 1), (6, 1), (0, 0)],
+    [(0, 0), (5, 2), (6, 2), (7, 2), (0, 0), (0, 0), (11, 1), (8, 1), (5, 1), (0, 0)],
+    [(0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
+];
+
+/// The mountain's floor. shortcut: the slabs never break, as those under a thrown fighter do; add `efc_yam_break` when
+/// its rules are known
+fn stage_slabs(r: &Renderer, root: &Path, code: &str, floor: f32, light: Option<&crate::gpu::StageLight>) -> Result<Vec<StaticMesh>> {
+    let path = root.join(match code {
+        "YAM" => "stages/effects/evoef_yam.glb",
+        "YAM_OLD" => "stages/effects/ef_yam.glb",
+        _ => return Ok(Vec::new()),
+    });
+    if !kumite_fs::exists(&path) {
+        return Ok(Vec::new());
+    }
+    let model = Model::from_glb(&kumite_fs::read(&path)?)?;
+    // (one mesh a material)
+    let mut meshes: std::collections::BTreeMap<Option<u32>, (&ok_pak_assets::vf4::Part, Vec<StaticVertex>, Vec<u32>)> = std::collections::BTreeMap::new();
+    for (column, slabs) in SLABS.iter().enumerate() {
+        for (row, &(slab, quarter)) in slabs.iter().enumerate() {
+            let at = Mat4::from_translation(Vec3::new(column as f32 - 4.5, floor, row as f32 - 4.5)) * Mat4::from_rotation_y(f32::from(quarter) * std::f32::consts::FRAC_PI_2);
+            for part in model.parts.iter().filter(|p| p.display == Some(85 + slab)) {
+                let (_, vertices, indices) = meshes.entry(part.material).or_insert((part, Vec::new(), Vec::new()));
+                let base = vertices.len() as u32;
+                vertices.extend(placed_vertices(part, at, light, false));
+                indices.extend(part.indices.iter().map(|i| base + i));
+            }
+        }
+    }
+    Ok(meshes.into_values().map(|(part, vertices, indices)| r.static_mesh(&vertices, &indices, texture(r, part))).collect())
+}
+
 fn stage_fences(r: &Renderer, root: &Path, code: &str, floor: f32, light: Option<&crate::gpu::StageLight>) -> Result<Vec<FencePiece>> {
+    let cage = root.join("stages/effects/evoef2_are.glb");
+    if code == "ARE" && kumite_fs::exists(&cage) {
+        let model = Model::from_glb(&kumite_fs::read(&cage)?)?;
+        let piece = |part: &ok_pak_assets::vf4::Part| {
+            let at = cage_panel(part.display.filter(|&g| g < 20)?) + Vec3::Y * floor;
+            let vertices = placed_vertices(part, Mat4::from_translation(at), light, true);
+            // (it never breaks)
+            Some(FencePiece { mesh: r.static_mesh(&vertices, &part.indices, texture(r, part)).blended(14), panels: [at; 2], states: 0b1111 })
+        };
+        return Ok(model.parts.iter().filter_map(piece).collect());
+    }
     let path = root.join("gameplay/fences.json");
     if !kumite_fs::exists(&path) {
         return Ok(Vec::new());
@@ -97,20 +174,9 @@ fn stage_fences(r: &Renderer, root: &Path, code: &str, floor: f32, light: Option
             let rotation = glam::Quat::from_rotation_y(yaw as f32 * std::f32::consts::TAU / 65536.0);
             let transform = Mat4::from_scale_rotation_translation(Vec3::new(if mirrored { -1.0 } else { 1.0 }, 1.0, 1.0), rotation, pos(entry)?);
             for part in model.parts.iter().filter(|p| p.display == Some(group)) {
-                let vertices: Vec<_> = part
-                    .vertices
-                    .iter()
-                    .zip(&part.colors)
-                    .map(|(v, c)| StaticVertex {
-                        pos: transform.transform_point3(Vec3::from(v.pos)).to_array(),
-                        uv: v.uv,
-                        color: lit_stage_color(*c, transform.transform_vector3(Vec3::from(v.normal)), part, light),
-                        // These are eobj_alphalight_put objects (0x2670a0),
-                        // drawn in disp_effect_fence after the fighters.
-                        cell: [0.0; 4],
-                        normal: [0.0, 0.0, 0.0, (32 | if part.display_flags & 0x200_0000 == 0 { 16 } else { 0 }) as f32],
-                    })
-                    .collect();
+                // These are eobj_alphalight_put objects (0x2670a0),
+                // drawn in disp_effect_fence after the fighters.
+                let vertices = placed_vertices(part, transform, light, true);
                 let mesh = r.static_mesh(&vertices, &part.indices, texture(r, part));
                 let mesh = mesh.blended(14);
                 out.push(FencePiece { mesh, panels: neighbours, states });
@@ -519,6 +585,8 @@ impl Arena {
                         // (BAN's group 2, the sky and hills its puddles show, comes before disp_stage's table: 0x2915cc)
                         (preview_grid && g == 1)
                             || (stage_code == "BAN" && g == 2)
+                            // (what NOH's pond shows, in both modes)
+                            || (stage_code == "NOH" && g == 1)
                             || display_groups.map_or_else(|| vf4::stage_draws(stage_code, g), |groups| groups.iter().any(|value| value.as_u64() == Some(u64::from(g))))
                     })
             })
@@ -594,6 +662,7 @@ impl Arena {
         let reflection_height = water.as_ref().map(|w| w.height()).or_else(|| reflection.is_some().then_some(floor));
         let ripples = reflections::Ripples::load(r, stage_code, &stage_parts, scenery_light.as_ref(), &mut stage);
         stage.extend(reflection);
+        stage.extend(stage_slabs(r, root, stage_code, floor, scenery_light.as_ref())?);
         for animation in &stage_animations {
             for &target in &animation.targets {
                 stage[target].set_texture(animation.frames[0].clone());
@@ -1636,6 +1705,24 @@ fn scenery_specular(root: &Path, code: &str) -> Result<Vec<(Vec3, Vec3)>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_cage_has_five_panels_a_side_and_slabs_show_four_quarters() {
+        let places: Vec<_> = (0..20).map(super::cage_panel).collect();
+        for (axis, other) in [(0, 2), (2, 0)] {
+            for side in [-5.0, 5.0] {
+                let mut along: Vec<_> = places.iter().filter(|p| p[axis] == side).map(|p| p[other]).collect();
+                along.sort_by(f32::total_cmp);
+                assert_eq!(along, [-4.0, -2.0, 0.0, 2.0, 4.0]);
+            }
+        }
+        // (0..1 and 7..11 are modelled along x, 2..6 and 12..16 along z)
+        assert!([0, 1, 7, 11, 17].iter().all(|&g| places[g].z.abs() == 5.0) && [2, 6, 12, 16].iter().all(|&g| places[g].x.abs() == 5.0));
+        // a quarter turn takes the painted floor, but for its centre, to itself
+        for (c, r) in (0..10).flat_map(|c| (0..10).map(move |r| (c, r))).filter(|&(c, r)| !(4..6).contains(&c) || !(4..6).contains(&r)) {
+            let ((slab, turn), (next, turned)) = (super::SLABS[c][r], super::SLABS[r][9 - c]);
+            assert!(slab == next && (slab == 0 || (turn + 1) % 4 == turned), "{c} {r}");
+        }
+    }
     #[test]
     fn ripples_of_sand_are_floor_and_a_fence_is_not() {
         let parts = [vec![2.6, 4.0], vec![3.93, 4.12], vec![3.95, 5.]];

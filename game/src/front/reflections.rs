@@ -112,17 +112,66 @@ impl WaterSurface {
     }
 }
 
-/// The lit quay the harbour's water shows: tall painted panels under the surface, that bend with the ripples.
+/// What a water's surface shows bends with its ripples: the harbour's lit quay (tall painted panels under the
+/// surface), and all that stands around the shrine's pond.
 pub(super) struct Ripples {
     /// which of the stage's meshes, and it at rest
     panels: Vec<(usize, Vec<StaticVertex>)>,
+    /// the ripples' size, of the harbour's
+    size: f32,
     clock: u32,
 }
 
-/// The harbour's surface: what stands on it is mirrored at this height.
+/// The surface of the harbour and of the shrine's pond: what stands on it is mirrored at this height.
 const SURFACE: f32 = 3.0;
 /// Into how many strips a panel is cut.
 const STRIPS: usize = 96;
+
+fn mix(a: &StaticVertex, b: &StaticVertex, t: f32) -> StaticVertex {
+    StaticVertex {
+        pos: std::array::from_fn(|i| a.pos[i] + (b.pos[i] - a.pos[i]) * t),
+        uv: std::array::from_fn(|i| a.uv[i] + (b.uv[i] - a.uv[i]) * t),
+        color: std::array::from_fn(|i| a.color[i] + (b.color[i] - a.color[i]) * t),
+        ..*a
+    }
+}
+
+/// The triangles' parts under the surface, cut into bands of that height.
+fn sunk(vertices: &[StaticVertex], indices: &[u32], surface: f32, band: f32) -> (Vec<StaticVertex>, Vec<u32>) {
+    // (what is left of a polygon on one side of a height)
+    let cut = |corners: &[StaticVertex], height: f32, side: f32| {
+        let mut left = Vec::with_capacity(corners.len() + 1);
+        for (i, a) in corners.iter().enumerate() {
+            let b = &corners[(i + 1) % corners.len()];
+            let (da, db) = ((a.pos[1] - height) * side, (b.pos[1] - height) * side);
+            if da >= 0.0 {
+                left.push(*a);
+            }
+            if da * db < 0.0 {
+                left.push(mix(a, b, da / (da - db)));
+            }
+        }
+        left
+    };
+    let (mut out, mut order) = (Vec::new(), Vec::new());
+    for t in indices.as_chunks::<3>().0 {
+        let corners = t.map(|i| vertices[i as usize]);
+        let deep = corners.map(|v| surface - v.pos[1]);
+        let (top, foot) = (deep.iter().copied().fold(f32::MAX, f32::min).max(0.0), deep.iter().copied().fold(f32::MIN, f32::max));
+        if foot <= 0.0 {
+            continue;
+        }
+        let first = (top / band) as u32;
+        for k in first..((foot / band).ceil() as u32).max(first + 1) {
+            let high = surface - k as f32 * band;
+            let piece = cut(&cut(&corners, high, -1.0), high - band, 1.0);
+            let base = out.len() as u32;
+            order.extend((2..piece.len() as u32).flat_map(|i| [base, base + i - 1, base + i]));
+            out.extend(piece);
+        }
+    }
+    (out, order)
+}
 
 /// A standing panel's corners as strips from its foot to its top.
 fn strips(corners: &[StaticVertex]) -> Option<Vec<StaticVertex>> {
@@ -131,37 +180,73 @@ fn strips(corners: &[StaticVertex]) -> Option<Vec<StaticVertex>> {
     c.sort_by(|a, b| place(a)[0].total_cmp(&place(b)[0]));
     c[..2].sort_by(|a, b| place(a)[1].total_cmp(&place(b)[1]));
     c[2..].sort_by(|a, b| place(a)[1].total_cmp(&place(b)[1]));
-    let mix = |a: &StaticVertex, b: &StaticVertex, t: f32| StaticVertex {
-        pos: std::array::from_fn(|i| a.pos[i] + (b.pos[i] - a.pos[i]) * t),
-        uv: std::array::from_fn(|i| a.uv[i] + (b.uv[i] - a.uv[i]) * t),
-        color: std::array::from_fn(|i| a.color[i] + (b.color[i] - a.color[i]) * t),
-        ..*a
-    };
     Some((0..=STRIPS).map(|k| k as f32 / STRIPS as f32).flat_map(|t| [mix(c[0], c[2], t), mix(c[1], c[3], t)]).collect())
 }
 
-/// How far aside a reflection at height `y` is seen: not at all at the surface, the most from three metres down.
+/// How far aside a reflection that deep is seen: not at all at the surface, the most from three metres down.
 /// shortcut: bends and pace by eye after a film of the original; take its own when they are found on the disc
-fn sway(y: f32, clock: u32) -> f32 {
+fn sway(deep: f32, clock: u32) -> f32 {
     let t = clock as f32 / 60.0;
-    let deep = ((SURFACE - y) / 3.0).clamp(0.0, 1.0);
-    deep * (0.25 * (1.7 * y + 4.0 * t).sin() + 0.15 * (3.1 * y - 2.7 * t).sin())
+    (deep / 3.0).clamp(0.0, 1.0) * (0.25 * (1.7 * deep - 4.0 * t).sin() + 0.15 * (3.1 * deep + 2.7 * t).sin())
 }
 
 impl Ripples {
     /// Takes the panels among the stage's `meshes`, which are of `parts` in their order.
     pub fn load(r: &Renderer, code: &str, parts: &[&ok_pak_assets::vf4::Part], light: Option<&crate::gpu::StageLight>, meshes: &mut [StaticMesh]) -> Option<Self> {
+        let painted = |p: &ok_pak_assets::vf4::Part| -> Vec<_> {
+            p.vertices
+                .iter()
+                .zip(&p.colors)
+                .map(|(v, &c)| StaticVertex {
+                    pos: v.pos,
+                    uv: v.uv,
+                    color: lit_stage_color(c, Vec3::from(v.normal), p, light),
+                    cell: [0.0; 4],
+                    normal: [0.0, 0.0, 0.0, if p.display_flags & 0x200_0000 == 0 { 16.0 } else { 0.0 }],
+                })
+                .collect()
+        };
+        if matches!(code, "NOH" | "NOH_OLD") {
+            let mut panels = Vec::new();
+            for (i, p) in parts.iter().enumerate() {
+                let mut whole = painted(p);
+                let shown = p.display == Some(1);
+                // (the ripples are too small to see on the hills and the sky)
+                let near = shown && whole.iter().all(|v| v.pos[0].abs().max(v.pos[2].abs()) < 50.0);
+                // the rocks and posts end at the water: what is over it is cut as what is under it, upside down
+                let turn = |vertices: &mut [StaticVertex]| vertices.iter_mut().for_each(|v| v.pos[1] = 2.0 * SURFACE - v.pos[1]);
+                if !shown {
+                    if whole.iter().all(|v| v.pos[1] >= SURFACE) {
+                        continue;
+                    }
+                    turn(&mut whole);
+                }
+                let (mut rest, mut indices) = sunk(&whole, &p.indices, SURFACE, if near { 0.25 } else { 1000.0 });
+                if !shown {
+                    turn(&mut rest);
+                }
+                if indices.is_empty() {
+                    // (the renderer takes no empty mesh)
+                    (rest, indices) = (whole[..1].to_vec(), vec![0; 3]);
+                }
+                let mesh = if near { r.dynamic_mesh(&rest, &indices, texture(r, p)) } else { r.static_mesh(&rest, &indices, texture(r, p)) };
+                meshes[i] = match p.blend {
+                    Blend::Add => mesh.blended(1),
+                    Blend::Blend => mesh.blended(3),
+                    Blend::Opaque | Blend::Cut => mesh,
+                };
+                if near {
+                    panels.push((i, rest));
+                }
+            }
+            return Some(Self { panels, size: 0.3, clock: 0 });
+        }
         if !matches!(code, "HBR" | "HBR_OLD") {
             return None;
         }
         let mut panels = Vec::new();
         for (i, p) in parts.iter().enumerate().filter(|(_, p)| p.display == Some(2) && p.blend == Blend::Blend) {
-            let corners: Vec<_> = p
-                .vertices
-                .iter()
-                .zip(&p.colors)
-                .map(|(v, &c)| StaticVertex { pos: v.pos, uv: v.uv, color: lit_stage_color(c, Vec3::from(v.normal), p, light), cell: [0.0; 4], normal: [0.0, 0.0, 0.0, 16.0] })
-                .collect();
+            let corners = painted(p);
             let (low, high) = corners.iter().fold((f32::MAX, f32::MIN), |(low, high), v| (low.min(v.pos[1]), high.max(v.pos[1])));
             if high - low < 10.0 {
                 continue;
@@ -171,7 +256,7 @@ impl Ripples {
             meshes[i] = r.dynamic_mesh(&rest, &indices, texture(r, p)).blended(3);
             panels.push((i, rest));
         }
-        Some(Self { panels, clock: 0 })
+        Some(Self { panels, size: 1.0, clock: 0 })
     }
 
     pub fn step(&mut self) {
@@ -179,11 +264,16 @@ impl Ripples {
     }
 
     pub fn update(&self, r: &Renderer, meshes: &mut [StaticMesh]) {
-        for (i, rest) in &self.panels {
-            // (each stands along x or along z)
-            let along = usize::from((rest[0].pos[0] - rest[1].pos[0]).abs() < 1.0) * 2;
+        // (the pond's hundreds take turns: all of them in each frame cost half of its time)
+        let turns = if self.panels.len() > 32 { 4 } else { 1 };
+        for (i, rest) in self.panels.iter().skip(self.clock as usize % turns).step_by(turns) {
             let mut moved = rest.clone();
-            moved.iter_mut().for_each(|v| v.pos[along] += sway(v.pos[1], self.clock));
+            for v in &mut moved {
+                let aside = self.size * sway((SURFACE - v.pos[1]) / self.size, self.clock);
+                // (along x and z alike: seen from any side)
+                v.pos[0] += aside;
+                v.pos[2] += aside;
+            }
             r.update_mesh(&mut meshes[*i], &moved);
         }
     }
@@ -233,7 +323,26 @@ mod tests {
         assert_eq!(rest.len(), 2 * STRIPS + 2);
         assert!(rest.iter().all(|v| v.uv == [v.pos[0], v.pos[1]]) && rest.chunks(2).all(|p| p[0].pos[0] < p[1].pos[0] && p[0].pos[1] == p[1].pos[1]));
         assert!(strips(&rest[..3]).is_none());
-        assert!((0..600).all(|clock| sway(SURFACE, clock) == 0.0 && sway(4.0, clock) == 0.0 && sway(-5.0, clock).abs() < 0.41));
-        assert!((0..60).any(|clock| (sway(-5.0, clock) - sway(-5.0, 0)).abs() > 0.2));
+        assert!((0..600).all(|clock| sway(0.0, clock) == 0.0 && sway(-1.0, clock) == 0.0 && sway(8.0, clock).abs() < 0.41));
+        assert!((0..60).any(|clock| (sway(8.0, clock) - sway(8.0, 0)).abs() > 0.2));
+    }
+
+    #[test]
+    fn a_pond_shows_only_what_is_under_its_surface() {
+        let corner = |x: f32, y: f32| StaticVertex { pos: [x, y, 0.0], uv: [x, y], color: [1.0; 4], cell: [0.0; 4], normal: [0.0; 4] };
+        let area =
+            |(v, i): &(Vec<StaticVertex>, Vec<u32>)| -> f32 { i.as_chunks::<3>().0.iter().map(|t| t.map(|i| Vec3::from(v[i as usize].pos))).map(|[a, b, c]| (b - a).cross(c - a).z / 2.0).sum() };
+        // (four metres wide and high, half of it under the surface)
+        let square = [corner(0.0, 1.0), corner(4.0, 1.0), corner(4.0, 5.0), corner(0.0, 5.0)];
+        for band in [0.25, 1000.0] {
+            let cut = sunk(&square, &[0, 1, 2, 0, 2, 3], SURFACE, band);
+            assert!((area(&cut) - 8.0).abs() < 1e-3);
+            assert!(cut.0.iter().all(|v| v.pos[1] <= SURFACE + 1e-5 && (v.uv[0] - v.pos[0]).abs() < 1e-5 && (v.uv[1] - v.pos[1]).abs() < 1e-5));
+        }
+        // (a flat one just where a band ends)
+        assert_eq!(sunk(&[corner(0.0, 1.0), corner(1.0, 1.0), corner(0.0, 1.0)], &[0, 1, 2], SURFACE, 0.25).1.len(), 3);
+        // (nothing of what is above it, all of what lies under it)
+        assert!(sunk(&[corner(0.0, 3.5), corner(1.0, 3.5), corner(0.0, 4.5)], &[0, 1, 2], SURFACE, 0.25).1.is_empty());
+        assert!((area(&sunk(&[corner(0.0, -3.0), corner(1.0, -3.0), corner(0.0, -2.0)], &[0, 1, 2], SURFACE, 0.25)) - 0.5).abs() < 1e-4);
     }
 }

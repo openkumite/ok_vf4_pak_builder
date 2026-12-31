@@ -256,8 +256,8 @@ pub struct Scene {
     /// the way the fighters' shadows fall on this stage (its record's +0x3c, `set_shadow_vec` 0x2b4200)
     shadow_vec: Vec3,
     shadow_strength: f32,
-    /// `--cpu`: P2 the CPU (crate::rules::cpu)
-    cpu: Option<vf4::cpu::Cpu>,
+    /// `--cpu`: P2 the CPU (crate::rules::cpu); `--ai 1,2`: those players
+    cpu: [Option<vf4::cpu::Cpu>; 2],
     pub training: Option<vf4::training::Training>,
     pub command: Option<vf4::command::Training>,
     command_front: Option<crate::menu::Front>,
@@ -1031,6 +1031,12 @@ impl Loader {
     }
 }
 
+/// The winner's own camera while fighter `i` of `setup` poses.
+fn winner_shot(setup: &Setup, i: usize, f: &vf4::fight::Fighter) -> Option<vf4::camera::Shot> {
+    let motion = setup.info(i, &f.mot.name).filter(|_| f.state == vf4::fight::State::Win)?;
+    setup.cameras.winner(setup.fighters[i].char_id, motion.id, (f.mot.f - 1.0).max(0.0), setup.model_transform(i, f), f.mot.mirror, &setup.stage)
+}
+
 impl Scene {
     /// The fight of a loader whose parts are all there.
     fn new(root: &Path, loader: &mut Loader) -> Result<Self> {
@@ -1054,18 +1060,21 @@ impl Scene {
                 fight.f[i].pos.z = v[i * 2 + 1];
             }
         }
-        let cpu = if !command_mode && (training || args.iter().any(|a| a == "--cpu")) {
+        let ai = arg(args, "--ai").unwrap_or_default();
+        let mut cpu = [None, None];
+        for (i, seat) in ["1", "2"].into_iter().enumerate() {
+            if command_mode || !(ai.split(',').any(|s| s == seat) || i == 1 && (training || args.iter().any(|a| a == "--cpu"))) {
+                continue;
+            }
             let ai: serde_json::Value = serde_json::from_slice(&kumite_fs::read(&root.join("gameplay/cpu_ai.json")).context("reading gameplay/cpu_ai.json")?).context("cpu_ai.json: not JSON")?;
-            let mut cpu = vf4::cpu::Cpu::new(&ai, setup.fighters[1].char_id, 1).context("no CPU table for P2 in cpu_ai.json")?;
+            let mut mind = vf4::cpu::Cpu::new(&ai, setup.fighters[i].char_id, i as u32).with_context(|| format!("no CPU table for P{seat} in cpu_ai.json"))?;
             if let Some(rank) = arg(args, "--cpu-rank") {
                 let chapter = arg(args, "--cpu-chapter").map(|v| v.parse::<i32>()).transpose()?.unwrap_or(0);
                 let level = arg(args, "--cpu-level").map(|v| v.parse()).transpose()?.unwrap_or(2);
-                cpu.set_rank(rank.parse()?, chapter, level)?;
+                mind.set_rank(rank.parse()?, chapter, level)?;
             }
-            Some(cpu)
-        } else {
-            None
-        };
+            cpu[i] = Some(mind);
+        }
         let mut music = music(root, stage_code, setup.fighters[0].char_id);
         let hud = crate::hud::Hud::load(root, &[0, 1].map(|i| setup.fighters[i].char_id), training).map(|mut h| {
             h.wide = arg(args, "--hud").as_deref() != Some("original");
@@ -1199,11 +1208,12 @@ impl Scene {
         let recorded = self.training.as_mut().and_then(|t| t.recorder.pads(&self.setup, &self.fight, pads[0]));
         if let Some(recorded) = recorded {
             pads = recorded;
-        } else if let Some(cpu) = self.cpu.as_mut().filter(|_| self.fight.entrance.is_none() && self.training.as_ref().is_none_or(|t| t.state == 3)) {
-            pads[1] = Buttons::of_cpu(cpu.pad(&self.fight.seen(&self.setup, 1)), self.fight.toward_right(1));
-        } else if self.cpu.is_some() && self.fight.entrance.is_some() {
-            // (against the computer only the player chooses an entrance)
-            pads[1] = Buttons::default();
+        } else if self.cpu.iter().any(Option::is_some) && self.training.as_ref().is_none_or(|t| t.state == 3) {
+            for (i, cpu) in self.cpu.iter_mut().enumerate() {
+                let Some(cpu) = cpu else { continue };
+                // (against the computer only the player chooses an entrance)
+                pads[i] = if self.fight.entrance.is_some() { Buttons::default() } else { Buttons::of_cpu(cpu.pad(&self.fight.seen(&self.setup, i)), self.fight.toward_right(i)) };
+            }
         } else if let Some(training) = &mut self.training {
             // An explicit second-player script/pad still drives the dummy.
             if pads[1] == Buttons::default() {
@@ -1325,15 +1335,12 @@ impl Scene {
         }
         if let Some(c) = &mut self.vf4cam {
             let mut shot = self.motion_camera.step(&self.setup, &self.fight, c).unwrap_or((c.eye, c.target, 0.0, c.fov));
-            if let Some(w) = self.fight.winner.filter(|&w| self.fight.f[w].state == vf4::fight::State::Win) {
-                let f = &self.fight.f[w];
-                if let Some((eye, target, roll, fov)) = self
-                    .setup
-                    .info(w, &f.mot.name)
-                    .and_then(|m| self.setup.cameras.winner(self.setup.fighters[w].char_id, m.id, (f.mot.f - 1.0).max(0.0), self.setup.model_transform(w, f), f.mot.mirror, &self.setup.stage))
-                {
-                    shot = (eye, target, roll, fov);
-                }
+            let winner = self.fight.winner.and_then(|w| Some((self.fight.f[w].pos, winner_shot(&self.setup, w, &self.fight.f[w])?)));
+            // (over a pagoda's yard it starts inside the roof)
+            self.camera.cutaway = winner.map(|(at, _)| ([at; 2], 0.35));
+            self.camera.cutaway_all = winner.is_some();
+            if let Some((_, view)) = winner {
+                shot = view;
             }
             let cameras = &self.setup.cameras;
             let entrance = self.fight.entrance.as_ref();

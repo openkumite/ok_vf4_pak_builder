@@ -1,12 +1,12 @@
 //! The picture and sound of a match of four (`rules::fight::melee`), each fighter drawn as in a fight of two.
 
-use super::{arg, film, sounds, Arena, Loader, SoloBody};
+use super::{arg, film, sounds, winner_shot, Arena, Loader, SoloBody};
 use crate::gpu::{Camera, Renderer};
 use crate::hud::{Hud, SEAT_COLOURS};
 use crate::rules::camera::Camera as FightCamera;
 use crate::rules::cpu::Cpu;
 use crate::rules::fight::melee::{Melee, Party, SEATS};
-use crate::rules::fight::{Buttons, Fight, Phase};
+use crate::rules::fight::{Buttons, Fight, Phase, State};
 use anyhow::{Context, Result};
 use glam::Vec3;
 use kumite_sdk::ui::{pos2, Align2, Color32, FontId, Painter};
@@ -130,6 +130,10 @@ impl Four {
         near.sort_by(|a, b| a.dot(ahead).total_cmp(&b.dot(ahead)));
         self.camera.cutaway = near.first().map(|&first| ([first, near.get(1).copied().unwrap_or(first)], 0.35));
         self.camera.cutaway_all = true;
+        if let Some((at, shot)) = m.shown().find_map(|i| Some((m.f[i].pos, winner_shot(self.party.pair(i, m.target[i]), 0, &m.f[i])?))) {
+            film(&mut self.camera, shot);
+            self.camera.cutaway = Some(([at; 2], 0.35));
+        }
         let corner = |pick: fn(Vec3, Vec3) -> Vec3| m.f.iter().map(|f| f.pos).reduce(pick).unwrap_or_default().with_y(floor);
         let around = Some([corner(Vec3::min), corner(Vec3::max)]);
         self.camera.shadow = Some(crate::gpu::Shadow { toward: -self.arena.shadow_vec.normalize_or(Vec3::NEG_Y), floor, colour: Vec3::ZERO, alpha: Some(self.arena.shadow_strength), around });
@@ -168,6 +172,10 @@ impl Four {
 
     /// `names`: who plays each seat.
     pub fn overlay(&mut self, p: &Painter, names: [String; SEATS]) {
+        // (as in a fight of two, nothing over the winner's own shot)
+        if self.melee.f.iter().any(|f| f.state == State::Win) {
+            return;
+        }
         let view = self.camera.projection(p.screen.width() / p.screen.height()) * self.camera.view();
         let size = p.screen.height() * 15.0 / 448.0;
         for (i, mark) in self.marks.into_iter().enumerate() {

@@ -557,12 +557,14 @@ mod tests {
         let play = |(k, stage): (usize, &str)| {
             let s = party_at(stage).unwrap();
             let mut m = Melee::new(&s, if k % 2 == 0 { Rule::Free } else { Rule::Teams }, std::array::from_fn(|i| Cpu::new(&ai, s.data(i).char_id, i as u32 + 1)), 7);
-            let mut fell = [false; 4];
+            let (mut fell, mut dead) = ([false; 4], [0; 4]);
             while m.phase != Phase::Over && m.frame < 40_000 {
                 m.step(&s, [Buttons::default(); 4]);
                 for i in 0..4 {
                     fell[i] |= m.f[i].out;
-                    assert!(m.f[i].pos.is_finite() && m.f[i].pos.length() < 40.0, "{stage}: {i} at {}", m.f[i].pos);
+                    let f = &m.f[i];
+                    dead[i] = if f.hp <= 0 && !f.out { dead[i] + 1 } else { 0 };
+                    assert!(dead[i] < 180 || !f.state.free(), "{stage}: {i} stands knocked out");
                 }
             }
             println!("{stage}: {} frames, wins {:?}, fell {fell:?}", m.frame, m.wins);

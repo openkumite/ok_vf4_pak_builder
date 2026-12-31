@@ -140,6 +140,13 @@ pub struct Mot {
     blend: Option<Blend>,
 }
 
+/// The gourd on a hand's joint (`hyoutan_r_pos0`, `hyoutan_r_xang/yang/zang`); the left hand's is its mirror image.
+fn gourd_grip(right: bool) -> Mat4 {
+    let side = if right { 1.0 } else { -1.0 };
+    let angle = |a: u16| f32::from(a as i16) / 65536.0 * TAU;
+    Mat4::from_translation(Vec3::new(0.119, -0.054, -0.069 * side)) * Mat4::from_rotation_z(angle(0x3ddd)) * Mat4::from_rotation_y(angle(0x8d5f) * side) * Mat4::from_rotation_x(angle(0xc82e) * side)
+}
+
 /// The fence side a place is toward (+x, -x, +z, -z), the ring centred on the origin.
 fn fence_side(p: Vec3) -> usize {
     if p.x.abs() >= p.z.abs() {
@@ -732,8 +739,23 @@ impl Setup {
         let mut pose = self.pose_at(i, f, false);
         if !pose.is_empty() {
             f.secondary.apply(&self.fighters[i].secondary, &mut pose);
+            self.place_gourd(i, f, &mut pose);
         }
         pose
+    }
+
+    /// Shun's gourd hangs from the swinging cord's last link, or is in the hand his motion takes it in.
+    fn place_gourd(&self, i: usize, f: &Fighter, pose: &mut [Mat4]) {
+        let joints = &self.fighters[i].joints;
+        let find = |name: &str| joints.iter().position(|j| j.name == name);
+        let (Some(gourd), Some(cord)) = (find("t_hyoutan"), find("j_ex_29")) else { return };
+        let hand = self.info(i, &f.mot.name).map_or(0, |m| m.gourd_hand_at(f.mot.f as i32));
+        let right = (hand == 2) != f.mot.mirror;
+        let place = match find(if right { "k_te_r" } else { "k_te_l" }) {
+            Some(k) if hand != 0 => pose[k] * gourd_grip(right),
+            _ => pose[cord] * Mat4::from_cols_array(&joints[cord].inv_bind) * Mat4::from_cols_array(&joints[gourd].inv_bind).inverse(),
+        };
+        pose[gourd] = place;
     }
 
     /// Fighter `f`'s motion centre in world space (F+0x8c, node 46).
@@ -1126,6 +1148,10 @@ impl Fight {
     }
 
     fn stance(&mut self, s: &Setup, i: usize) {
+        // (a throw that leaves its victim standing can still knock out)
+        if self.f[i].hp <= 0 && self.play(s, i, "VFX_CHUUDAN_FINISH", false, End::Fall, Some(State::Falling)) {
+            return;
+        }
         let crouch = self.f[i].crouch;
         let name = if crouch { s.basic(i, self.f[i].style, 1) } else { s.basic(i, self.f[i].style, 0) }.map(str::to_string);
         if let Some(n) = name {
@@ -4277,6 +4303,32 @@ mod tests {
             }
         }
         assert!(fight.f.iter().zip(initial).any(|(f, start)| f.pos.distance(start) > 0.01), "must exercise actual body separation");
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn the_gourd_is_on_the_belt_or_in_the_hand_the_motion_says() {
+        let Some(root) = std::env::var_os("OK_VF4_ASSETS") else { return };
+        let s = vf4::setup(std::path::Path::new(&root), ["SHN", "AKI"], "TRA1").unwrap();
+        let mut f = super::Fight::training(&s).f[0].clone();
+        let joint = |name: &str| s.fighters[0].joints.iter().position(|j| j.name == name).unwrap();
+        let [gourd, left, right] = ["t_hyoutan", "k_te_l", "k_te_r"].map(joint);
+        let mut seen = [0; 3];
+        for (name, m) in &s.fighters[0].moves {
+            for event in m.timeline.iter().filter(|e| e.kind == "gourd") {
+                (f.mot.name, f.mot.f) = (name.clone(), event.frame as f32);
+                for mirror in [false, true] {
+                    f.mot.mirror = mirror;
+                    let pose = s.pose(0, &f);
+                    let from = |k: usize| pose[k].w_axis.truncate().distance(pose[gourd].w_axis.truncate());
+                    let hand = m.gourd_hand_at(event.frame);
+                    let held = [left, right].map(|k| (from(k) - 0.1478).abs() < 0.002);
+                    assert_eq!(held, [1, 2].map(|k| hand != 0 && (hand == k) != mirror), "{name} {hand}");
+                    seen[hand as usize] += 1;
+                }
+            }
+        }
+        assert!(seen[1] > 0 && seen[2] > 0, "{seen:?}");
     }
 
     #[test]

@@ -363,6 +363,11 @@ impl Move {
         flags
     }
 
+    /// `pp_hyoutan`: where Shun's gourd is: 0 on his belt, 1 in the left hand, 2 in the right.
+    pub fn gourd_hand_at(&self, frame: i32) -> i32 {
+        self.timeline.iter().rev().find(|e| e.kind == "gourd" && e.frame <= frame).map_or(0, |e| e.id)
+    }
+
     /// pp_turn (0x1fe560) adds a signed angle to F+0x2e4 and enables
     /// the exit turn. rob_info uses this facing immediately; the skeleton's
     /// base yaw takes the turn only when the next motion starts.
@@ -577,7 +582,12 @@ fn load_moves(root: &Path, bank: &str, moves: &mut HashMap<String, Move>, names:
                 .or_else(|| num(&e["value"]))
                 .or_else(|| num(&e["mode"]))
                 .unwrap_or(-1) as i32;
-            rec.timeline.push(Event { frame: int(e, "frame"), kind: if e["type"].as_u64() == Some(38) { "fall".into() } else { e["kind"].as_str().unwrap_or_default().into() }, id });
+            let kind = match e["type"].as_u64() {
+                Some(38) => "fall",
+                Some(35) => "gourd",
+                _ => e["kind"].as_str().unwrap_or_default(),
+            };
+            rec.timeline.push(Event { frame: int(e, "frame"), kind: kind.into(), id });
         }
         for b in m["branches"].as_array().into_iter().flatten() {
             let (cond, mask) = (num(&b["cond"]).unwrap_or(0) as u32, num(&b["mask"]).unwrap_or(0) as u32);
@@ -843,7 +853,7 @@ impl Costume {
             .unwrap_or_default();
         Ok(Self {
             skeleton: rig["skeleton"].as_u64().unwrap_or(0) as usize,
-            secondary: vf4::secondary::Rig::load(root, &joints, &spheres)?,
+            secondary: vf4::secondary::Rig::load(root, c["code"].as_str().context("a costume without a code")?, &joints)?,
             joints,
             spheres,
             model: root.join(c["file"].as_str().context("missing costume model")?),

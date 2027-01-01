@@ -214,6 +214,10 @@ impl Fight {
 
     pub fn crossover_pose_step(&mut self, s: &Setup) {
         self.frame += 1;
+        // (there is no one to look at: the head goes back to where the motion has it)
+        let chest = self.chest_and_head(s, 0).0;
+        let f = &mut self.f[0];
+        f.gaze.update(chest, f.gaze.target, false, false);
         self.tick(s, 0, None);
         self.build(s, 0);
         self.step_secondary(s, 1);
@@ -528,5 +532,31 @@ mod tests {
         let over = seen(View { attacking: true, ..Default::default() });
         assert!(over.frame > over.hit_end + 1 && over.frame < over.recovery_end);
         assert!(seen(View { down: true, ..Default::default() }).state & 0x800 != 0);
+    }
+
+    /// Who wins with the eyes on the other does not keep the head turned to where that one stood.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_winner_lets_go_of_the_other_with_the_eyes() {
+        let Some(root) = std::env::var_os("OK_VF4_ASSETS") else { return };
+        let s = crate::rules::setup(std::path::Path::new(&root), ["JDK", "JDK"], "TRA1").unwrap();
+        let mut fight = Fight::training(&s);
+        let at = fight.f[0].pos;
+        let ahead = Mat4::from_rotation_y(fight.f[0].yaw).transform_vector3(Vec3::NEG_Z);
+        let other = [1., -1.].map(|k| View { position: at + ahead * k * 2., head: Some(at + ahead * k * 2. + Vec3::Y * 1.6), health: 10000, ..Default::default() });
+        for other in &other {
+            for _ in 0..30 {
+                fight.crossover_step(&s, Buttons::default(), other, Vec3::X);
+            }
+            if fight.f[0].gaze.weight > 0. {
+                break;
+            }
+        }
+        assert!(fight.f[0].gaze.weight > 0.);
+        fight.crossover_victory(&s, 0);
+        for _ in 0..20 {
+            fight.crossover_pose_step(&s);
+        }
+        assert_eq!(fight.f[0].gaze.weight, 0.);
     }
 }

@@ -1,5 +1,6 @@
 //! Adapter to crossover-v1. The external match owns contacts, walls and rounds.
 use super::*;
+use crate::rules::cpu::{Body, Cpu};
 use ok_pak_common::versus::{Attack, Contact, Level, Sweep, View};
 
 impl Stage {
@@ -29,6 +30,41 @@ impl Stage {
     pub fn crossover_ringout(&self, body: &[Sweep]) -> bool {
         let Some([x0, x1, z0, z1]) = self.ring else { return false };
         body.iter().any(|b| b.radius > 0.0 && (b.to.x < x0 || b.to.x > x1 || b.to.z < z0 || b.to.z > z1) && b.to.y <= self.floor_y + b.radius + 0.01)
+    }
+}
+
+/// A blow of another game as one of VF4's motions: it lands at its tenth frame and is over at its fourteenth, and the
+/// twelve after that are open to punish.
+const LANDS: i32 = 10;
+
+/// What the computer reads of a fighter who plays no motion of VF4.
+fn foreign(op: &mut Body, other: &View) {
+    let blow = other.attack.as_ref().map(|a| (a, 0)).or(other.windup.as_ref().map(|(a, soon)| (a, *soon as i32)));
+    op.state &= !0xc00;
+    if other.down {
+        op.state |= 0x800;
+    } else if other.air && !other.attacking {
+        op.state |= 0x400;
+    }
+    op.result = None;
+    if blow.is_none() && !other.attacking {
+        // (free: the stance of the one who stands here for them does not run)
+        op.frame = op.recovery_end;
+        return;
+    }
+    op.motion_flags |= 0x4000;
+    op.state |= 1;
+    (op.hit_start, op.hit_end, op.recovery_end) = (LANDS, LANDS + 4, LANDS + 16);
+    op.frame = LANDS + 6;
+    if let Some((attack, soon)) = blow {
+        op.frame = (LANDS - soon).max(1);
+        op.kind = match attack.level {
+            Level::High => 1,
+            Level::Mid => 2,
+            Level::Low => 3,
+            Level::SpecialLow => 6,
+            Level::Ground => 11,
+        };
     }
 }
 
@@ -183,7 +219,8 @@ impl Fight {
         self.step_secondary(s, 1);
     }
 
-    pub fn crossover_step(&mut self, s: &Setup, pad: Buttons, other: &View, screen_right: Vec3) {
+    /// The second fighter stands where the other game's does, and as it does.
+    fn crossover_mirror(&mut self, other: &View, screen_right: Vec3) {
         self.f[1].pos = other.position;
         self.f[1].yaw = atan2f(-other.forward.x, -other.forward.z);
         self.f[1].crouch = other.crouch;
@@ -200,6 +237,20 @@ impl Fight {
         self.dist = self.f[0].pos.distance(other.position);
         self.dir = screen_right;
         self.phase = Phase::Fight;
+    }
+
+    /// The pad of the computer's player against a fighter of another game.
+    pub fn crossover_think(&mut self, s: &Setup, cpu: &mut Cpu, other: &View, screen_right: Vec3) -> Buttons {
+        self.crossover_mirror(other, screen_right);
+        let mut seen = self.seen(s, 0);
+        foreign(&mut seen.op, other);
+        // (who does nothing for long meets the strongest rank: of them it is not known)
+        seen.op_plays = true;
+        Buttons::of_cpu(cpu.pad(&seen), self.toward_right(0))
+    }
+
+    pub fn crossover_step(&mut self, s: &Setup, pad: Buttons, other: &View, screen_right: Vec3) {
+        self.crossover_mirror(other, screen_right);
         self.foreign_head = other.head;
         self.step_driver(s, [pad, Buttons::default()], true);
     }
@@ -256,7 +307,8 @@ impl Fight {
         // the counter pose. Later frames and airborne hits use the two
         // displayed samples, including movement resolved by the arena.
         let first = !f.air && info.and_then(|m| m.hit_start).is_some_and(|start| f.mot.f as i32 == start);
-        let attack = info.and_then(|m| m.attack.map(|a| (m, a))).filter(|(_, a)| active && a.attr & 4 == 0 && !(8..=10).contains(&a.hit_level)).map(|(m, a)| Attack {
+        let soon = matches!(f.state, State::Attack).then(|| info.and_then(|m| m.hit_start)).flatten().map(|start| start - f.mot.f as i32).filter(|n| *n > 0);
+        let mut attack = info.and_then(|m| m.attack.map(|a| (m, a))).filter(|(_, a)| (active || soon.is_some()) && a.attr & 4 == 0 && !(8..=10).contains(&a.hit_level)).map(|(m, a)| Attack {
             name: f.mot.name.clone(),
             level: match a.hit_level {
                 0 | 1 => Level::High,
@@ -287,6 +339,7 @@ impl Fight {
                 })
                 .collect(),
         });
+        let windup = soon.zip(attack.take_if(|_| !active)).map(|(n, a)| (Attack { volumes: vec![], ..a }, n as u32));
         View {
             position: f.pos,
             forward: forward(f.yaw),
@@ -300,7 +353,7 @@ impl Fight {
             hurt: (0..26).filter(|&i| f.r[i] > 0.0).map(|i| Sweep { from: f.prev[i], to: f.cur[i], radius: f.r[i] }).collect(),
             attack,
             head: Some(self.chest_and_head(s, i).1),
-            windup: None,
+            windup,
         }
     }
 
@@ -434,4 +487,46 @@ fn crossover_impulses(s: &Setup, attack: crate::rules::data::Attack) -> [ok_pak_
             ok_pak_common::versus::Impulse { speed: 3.0 * velocity, travel: (5.0 * velocity).min(0.45) }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_foreign_blow_is_read_before_it_lands_and_after() {
+        let blow = Attack {
+            name: String::new(),
+            level: Level::Low,
+            damage: 1,
+            native_damage: 1,
+            impulses: None,
+            turn: None,
+            limb: 0,
+            kick: None,
+            stun: 0,
+            knockdown: false,
+            counter_knockdown: false,
+            rise: None,
+            counter_stun: 0,
+            guard_stun: 0,
+            counter_damage: 0,
+            unblockable: false,
+            volumes: vec![],
+        };
+        let seen = |other: View| {
+            let mut op = Body { frame: 3, recovery_end: 50, state: 0x800, ..Default::default() };
+            foreign(&mut op, &other);
+            op
+        };
+        let idle = seen(View::default());
+        assert_eq!((idle.motion_flags & 0x4000, idle.state & 0xc00, idle.frame), (0, 0, 50));
+        let soon = seen(View { windup: Some((blow.clone(), 7)), attacking: true, ..Default::default() });
+        assert!(soon.motion_flags & 0x4000 != 0 && soon.hit_start - soon.frame == 7 && soon.kind == 3);
+        let live = seen(View { attack: Some(blow), attacking: true, ..Default::default() });
+        assert!((live.hit_start..=live.hit_end).contains(&live.frame));
+        let over = seen(View { attacking: true, ..Default::default() });
+        assert!(over.frame > over.hit_end + 1 && over.frame < over.recovery_end);
+        assert!(seen(View { down: true, ..Default::default() }).state & 0x800 != 0);
+    }
 }
